@@ -3,7 +3,7 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
-## Unreleased
+## 3.9.0 — 2026-12-02
 
 ### Added
 - **Extra fact sources** (by benjaminge73 in #42). `extra_fact_sources` lists fact stores read in addition to the main
