@@ -3,6 +3,50 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## Unreleased
+
+### Added
+- **Extra fact sources** (by benjaminge73 in #42). `extra_fact_sources` lists fact stores read in addition to the main
+  one (`fact_source`, holographic by default) — say, an export of a task board next to the conversation facts. Each
+  entry has a `label`, a `fact_source` of `sqlite` or `jsonl`, a `fact_store_path`, and optionally `fact_table` and
+  `fact_columns`. Their facts get the id `<label>#<id>` and, in the night's JSON, a `source` field holding the label.
+  Every store is opened read-only. Without the key, nothing changes.
+- **Extra-source facts are corroborated like the others, and only the memory tool promotes them.** The ordinary
+  trusted messages corroborate them, and the screen holds one with a secret like any fact. No write reaches the
+  holographic store for them: no `fact_store`, no `fact_feedback` (confirmation or trust feedback), no keywords, no
+  duplicate merge, no conflict and no decay. They never go to the external judge (reason `extra_source`,
+  fail-closed). The skill tells the agent that such a fact has no chat: it is changed in the source itself.
+- **Ids that are words, slugs or UUIDs.** A row's id is a plain token (`A-Z a-z 0-9 _ . -`, at most 64 characters),
+  and `kanban#k1` is tagged in the diary and kept in the sweep's index like a numbered id. A row keyed otherwise (a
+  link with its token, free text) is left out with a warning that counts it and never prints it: the id would have
+  gone verbatim into the night's JSON and the agent's prompt, past the screen.
+- **A bad entry or an unreadable source is a warning, not a stop.** An entry with no label, a repeated label, a label
+  outside `A-Z a-z 0-9 _ . -` or equal to the key of a chat store promoted now or before (both would give the same
+  ids), an unknown `fact_source`, no path, or `fact_columns` that are not column names is warned about and left out,
+  as `exclude_patterns` does. A source missing or unreadable at night is skipped, and the night and the forget sweep go
+  on.
+- **Visible in the dry run, the report and the installer check.** `--dry-run` prints `extra sources: <label> N facts`.
+  The JSON report gets an `extra_sources` block, with counts only, absent when no extra source is set; a source not
+  read tonight (missing, unreadable, or never opened because the main store failed first) shows `not read`, not 0
+  facts. `stats.facts` still counts the main source alone. `install.py --check` reports each entry: present, absent,
+  unreadable, or ignored.
+- **`dream-reject.py` finds an extra-source fact** by its `<label>#<id>` and rejects it in its own source.
+  `dream-precheck.py` publishes the `source` field of such a fact.
+- Forgetting stays with holographic: the forget sweep follows the tombstones of the holographic store and its chat
+  stores, so a card deleted from an extra source keeps its copies in the diary, as with the `sqlite` and `jsonl`
+  sources (README, Extra fact sources).
+
+### Changed
+- **The night prompt says "store or source".** A fact that comes from a chat's own store or from an extra source is
+  written with the memory tool only. `install_cron.py` writes the new wording, `examples/cron-job.example.json`
+  follows it, and `install_cron.py --upgrade` updates an existing nightly cron. The prompt of 3.8.12–3.8.16 is
+  recognized as stock and replaced. A prompt of your own is kept, with a warning to migrate it by hand.
+
+### Fixed
+- **A `tags` or `category` value that is not text no longer ends the night.** A `sqlite` or `jsonl` source with
+  `"tags": 7` or `"category": 5` in a row passed loading and stopped the pass in the tokenizer; such a value is now read
+  as text.
+
 ## 3.8.16 — 2026-11-26
 
 ### Fixed
