@@ -3,6 +3,21 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## Unreleased
+
+### Fixed
+- **A forgotten fact whose row is still in the store no longer wakes the agent with nothing to ask** (#54, reported
+  by magicbluesmoke). holographic's forget deletes the row, but an import, a restore or another writer can leave a
+  tombstone and the row side by side (the reporter's store: 99 of 769). The pass counted such a fact like any
+  other, and the scrub of its output then removed it, so `duplicate_pairs_published: 1` came with
+  `duplicate_pairs: []` and a proposal number was spent, and the forget sweep's cleanup made the same pair come back
+  under a new number every night. New facts, promotions, relevance questions and conflicts were counted the same
+  way. Now a fact with a tombstone is left out when the store is read (a stderr note says how many), so it takes no
+  place in any section and no number. For a fact forgotten while the pass runs, the counts that open the wake gate
+  are brought in line with what the scrub leaves, in the night's result and in the cached `cache/dream.json` alike.
+  A "merge?" pair whose text was a forgotten one said again under a new id goes whole instead of reaching the
+  person with one text removed. `tests/test_forgotten_rows_54.py`.
+
 ## 3.9.1 — 2026-12-02
 
 ### Changed

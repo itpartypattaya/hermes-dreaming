@@ -1548,11 +1548,22 @@ def _read_generic_facts(path, src, cols, table):
 
 
 def _load_holographic(db):
+    """The facts of a holographic store. A fact with a tombstone is forgotten even when its row is still in `facts`
+    (#54: the provider's forget deletes the row, but an import, a restore or another writer can bring it back): left
+    out here, before any section counts it, takes a place or numbers a question — the scrub of the output would drop
+    it anyway, and a question counted for it woke the agent with nothing to ask, night after night."""
     rows = []
     c = _conn(db)
     try:
         origins = _fact_origins(c)
-        for r in c.execute("select " + ",".join(FACT_FIELDS) + " from facts"):
+        query = "select " + ",".join(FACT_FIELDS) + " from facts"
+        if c.execute("select 1 from sqlite_master where type='table' and name='forgotten'").fetchone():
+            (kept,) = c.execute("select count(*) from facts join forgotten using (fact_id)").fetchone()
+            if kept:
+                print(f"[dream] note: {kept} fact(s) of {db} have a tombstone but their row is still in `facts` — "
+                      "left out as forgotten", file=sys.stderr)
+            query += " where fact_id not in (select fact_id from forgotten)"
+        for r in c.execute(query):
             row = dict(zip(FACT_FIELDS, r))
             row["tags"], row["keywords"] = split_keywords(row.get("tags"))
             if origins.get(row["fact_id"]):
@@ -7366,6 +7377,10 @@ def _scrub_copies(node, hashes, fingerprints=frozenset(), _item=False):
             else:
                 removed += _scrub_copies(value, hashes, fingerprints,
                                          isinstance(value, dict) and isinstance(value.get("content"), str))
+                if isinstance(value, dict) and any(isinstance(value.get(side), dict)
+                                                   and value[side].get("content") == FORGOTTEN_COPY
+                                                   for side in ("keep", "copy")):
+                    continue  # a "merge?" pair with one text removed goes whole: half a pair is no question (#54)
             keep.append(value)
         node[:] = keep
     return removed
@@ -7386,8 +7401,30 @@ def scrub_result(result):
     if not ids:
         return 0
     index = forgotten_diary_index(ids)
-    return (_drop_fact_items(result, ids) + _scrub_strings(result, ids, index)
-            + _scrub_copies(result, _preview_set(index), _fingerprint_set(index)))
+    return _keeping_counts(result, lambda: _drop_fact_items(result, ids) + _scrub_strings(result, ids, index)
+                           + _scrub_copies(result, _preview_set(index), _fingerprint_set(index)))
+
+
+# The lists of a pass's output whose counts open the wake gate (`precheck.actionable_keys`): list -> its count.
+_GATE_COUNTS = (("new_facts", "new_facts_reviewed"), ("promotions", "promotions"), ("fact_decays", "fact_decays"),
+                ("conflicts", "conflicts"), ("quarantined", "quarantined"),
+                ("duplicate_pairs", "duplicate_pairs_published"))
+
+
+def _keeping_counts(payload, scrub):
+    """*scrub* (it removes forgotten facts from *payload*), then the gate's counts made to agree with what is left:
+    counted before the scrub, they woke the agent for items no longer there (#54: "1 pair published", none in the
+    payload). A count larger than its list (candidates past the publish cap) loses only the items the scrub took; a
+    list left empty counts 0 — tonight there is nothing in it to show. Returns what *scrub* returned."""
+    before = {name: len(payload[name]) for name, _ in _GATE_COUNTS if isinstance(payload.get(name), list)}
+    removed = scrub()
+    stats = payload.get("stats")
+    if isinstance(stats, dict):
+        for name, key in _GATE_COUNTS:
+            left, count = payload.get(name), stats.get(key)
+            if name in before and isinstance(left, list) and type(count) is int:
+                stats[key] = max(len(left), count - (before[name] - len(left))) if left else 0
+    return removed
 
 
 def _dream_job_dirs(home, errors):
@@ -7556,8 +7593,8 @@ def _sweep_payload(home, ids, index, fingerprints):
     payload = _load_state_file(payload_path)
     if not payload:
         return 0
-    removed = (_drop_fact_items(payload, ids) + _scrub_strings(payload, ids, index)
-               + _scrub_copies(payload, _preview_set(index), fingerprints))
+    removed = _keeping_counts(payload, lambda: _drop_fact_items(payload, ids) + _scrub_strings(payload, ids, index)
+                              + _scrub_copies(payload, _preview_set(index), fingerprints))
     if removed:
         _write_private(payload_path, json.dumps(payload, ensure_ascii=False, indent=2))
     return removed

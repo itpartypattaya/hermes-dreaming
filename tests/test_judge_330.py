@@ -465,8 +465,17 @@ class PayloadTests(JudgeHome):
                 sum("Очень длинный рассказ" in m["content"] for m in pairs.values()),
                 sum(p.fact_id == moving for p in pairs))
         self.assertTrue(all(want), want)  # the rules count every one of them
-        self.forget(moving)
-        result = self.judged_night()
+        load_inputs = dream.load_inputs
+
+        def load_then_forget(*args, **kwargs):
+            # Forgotten after the pass loaded its facts, before the judge sends: a fact with a tombstone before the
+            # load is not read at all (#54), so only a forget during the night reaches the judge's own check.
+            inputs = load_inputs(*args, **kwargs)
+            self.forget(moving)
+            return inputs
+
+        with mock.patch.object(dream, "load_inputs", load_then_forget):
+            result = self.judged_night()
         dumped = json.dumps([r["body"] for r in self.server.requests], ensure_ascii=False)
         for text in ("Qw7!zz2026", "Очень длинный рассказ", MOVING):
             self.assertNotIn(text, dumped)
