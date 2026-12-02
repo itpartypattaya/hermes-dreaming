@@ -12,8 +12,8 @@
 
   "_comment_excluded_threads": "Threads of a TRUSTED forum chat that are not human talk: the agent's own alerts, an assistant bridge, machine-generated cards. Absent or empty = the whole chat corroborates, as before.",
   "excluded_threads": {"-1001234567890": ["437"]},
-  "_comment_untrusted_sources": "Session sources whose role=user rows are machine prompts. cron, subagent and tool are always excluded; add cli if a script (backup, sync, report) drives the agent non-interactively.",
-  "untrusted_sources": ["cron", "subagent", "tool"],
+  "_comment_untrusted_sources": "Session sources whose role=user rows are machine prompts. cron, subagent, tool and oneshot are always excluded (oneshot: a script's hermes chat -q / -z run on Hermes >= 0.22.4); on an older core such a run is cli, so add cli there if a script (backup, sync, report) drives the agent non-interactively.",
+  "untrusted_sources": ["cron", "subagent", "tool", "oneshot"],
 
   "agent_names": ["hermes"],
   "extra_stopwords": [],

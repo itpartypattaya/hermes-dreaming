@@ -3,6 +3,22 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.9.3 — 2026-12-02
+
+### Fixed
+- **A script's `hermes chat -q` / `-Q` / `-z` run is never read as a person's words.** Since Hermes v0.22.4 the
+  core stores such a finite run under the session source `oneshot`, not `cli`, and hides it from a person's session
+  pickers as it does `tool` (`gateway/session_policy.py`). The README told an install whose scripts drive the agent
+  to list `cli` in `untrusted_sources`, and on 0.22.4 that stopped working without a sign: on one install a nightly
+  "summarize this git diff" prompt, with no chat, was read as family talk from the night the core was updated — the
+  emerging themes were the prompt's words every night for a month (`diff, index, …` ×17), and the same rows
+  corroborated facts and counted toward the extraction gate. `oneshot` now joins `cron`, `subagent` and `tool` as
+  always untrusted, whatever `untrusted_sources` lists; corroboration, themes and the extraction gate all read
+  through the same filter. A session without a chat that a person drives (an interactive CLI, `cli` or `local`)
+  is still read as `trust_sessions_without_chat` says; `cli` stays in the README for an older core. A person who
+  talks to the agent only through `hermes -z` no longer corroborates anything; chat with it instead.
+  `tests/test_oneshot_source_393.py`.
+
 ## 3.9.2 — 2026-12-02
 
 ### Fixed
