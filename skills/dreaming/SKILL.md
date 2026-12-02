@@ -1,7 +1,7 @@
 ---
 name: dreaming
 description: "Memory dreaming: nightly consolidation, questions, rejects, and the human's answers to its questions."
-version: 3.9.0
+version: 3.9.1
 author: "Anton Vaskov (itpartypattaya), https://t.me/passone"
 license: MIT
 compatibility: Hermes Agent >= 0.21 (checked against 0.23.0)
@@ -43,6 +43,8 @@ in each of them (`references/scoring.md`, "Every language").
 - holographic ≥ 0.19.0 (`fact_store merge`) for the "merge?" questions about duplicate facts (step 7e) and for
   merging a retelling the extraction run just stored (step 9). With an older provider both are off
   (`stats.duplicate_pairs_skipped: merge_unavailable`) and everything else works as before.
+  holographic ≥ 0.34.0 refuses a merge that would drop a detail only the copy says (a number, a version, a host, an
+  address, a "not") unless the call carries `accept_loss: true` — the human's "merge, I know" (step 7e).
 - Python 3 standard library. No network and no API keys, unless the optional cloud judge is turned on.
 
 ## How to Run
@@ -255,7 +257,8 @@ in each of them (`references/scoring.md`, "Every language").
    finds look-alikes — whether they are one fact is the human's call, on the two texts.
    - **At night (cron): only ask.** One report line per pair, beyond the 6-line limit of step 10, in the human's
      language: `D-17: «<keep, whole>» and «<copy, whole>» — look like one fact. Merge?`. With `covered: false` add
-     which words only the second has (`extra_words`); when `why` says the names come in another order, say so.
+     which words only the second has (`extra_words`) and that «D-17: merge, I know» merges them even so (those
+     words then stay only in the copy's history); when `why` says the names come in another order, say so.
      Never shorten the texts and always write the number: a pair your report does not name is asked again
      tomorrow. Make no `fact_store` call for this section (the provider refuses a scheduled job a merge of facts
      it did not store itself anyway).
@@ -271,11 +274,19 @@ in each of them (`references/scoring.md`, "Every language").
         no `database` to compare → stop; do not merge, and ask from the correct profile.
      3. "Yes" → `fact_store merge {fact_id: <keep.fact_id>, from: [<copy.fact_id>], keywords: <keywords_after>,
         expect: {"<keep.fact_id>": <keep.version_id>, "<copy.fact_id>": <copy.version_id>}}` — exactly the
-        versions the human was shown. `changed_since`, any other error, or an answer whose `merged` and `already`
-        both lack the copy → nothing was merged: tell the human "the texts changed since, I will ask again" and,
-        with `terminal`, run `dream-reject.py --stale D-17` (without it the next pass sees the new versions
-        itself). Success (the copy in `merged`, or in `already` when an earlier answer was lost) → one line to the
-        human; the next pass marks the proposal `done` itself.
+        versions the human was shown. An error that names `accept_loss` (holographic ≥ 0.34.0: the copy says a
+        number, a version, a host, an address or a "not" the keep does not) → nothing was merged and the texts did
+        not change: do not run `--stale`; tell the human in one line what the copy would lose (the details the
+        error quotes) and that «D-17: merge, I know» merges anyway. `changed_since`, any other error, or an answer
+        whose `merged` and `already` both lack the copy → nothing was merged: tell the human "the texts changed
+        since, I will ask again" and, with `terminal`, run `dream-reject.py --stale D-17` (without it the next pass
+        sees the new versions itself). Success (the copy in `merged`, or in `already` when an earlier answer was
+        lost) → one line to the human; the next pass marks the proposal `done` itself.
+     3a. "Merge, I know" / "merge anyway" naming the number (after the night line or after a refused "yes") → steps
+        1–2 as for a yes, then the same call with `accept_loss: true` and the same `expect`. Success → one line
+        naming what `dropped` holds (it left the present and stays in the copy's history) — the report after the
+        dream. The same errors as in 3 otherwise. `accept_loss` only on these words of the human, never on your
+        own judgment and never for a plain "yes".
      4. "They are different" → with `terminal`: `dream-reject.py --not-duplicates D-17` — the pair is never asked
         about again (`--undo D-17` lifts it). Without `terminal`: nothing to do — the question rests 180 days.
    - A "yes" covers exactly that proposal: not other proposals, not facts you found alike yourself, not the
@@ -315,7 +326,8 @@ in each of them (`references/scoring.md`, "Every language").
    says the same as that old one with nothing new in it, run exactly that merge — only the fact you have just added
    in this run, only into a fact `similar` names. The new one adds anything (a number, a name, a detail) → leave
    both: the dream asks the human (step 7e). No `merge` on `fact_store` (an older provider) → leave both, as
-   before. An `add` answered `past_version` or `forgotten` stored
+   before. A merge refused for a detail (its error names `accept_loss`) → leave both. Never pass `accept_loss` in
+   this run. An `add` answered `past_version` or `forgotten` stored
    nothing on purpose (an old state, or something the human asked to forget) — move on. **Always answer** — one line (count and window)
    or `[SILENT]`: the answer is what marks those messages processed.
 10. **Report** — for a human, in their language, at most 6 short lines (the "merge?" questions of step 7e are extra

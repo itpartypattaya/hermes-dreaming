@@ -3,6 +3,18 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.9.1 — 2026-12-02
+
+### Changed
+- **"Merge, I know" for holographic 0.34.0.** holographic 0.34.0 refuses a merge whose copy says a number, a
+  version, a host, an address or a "not" the fact that stays does not, unless the call carries `accept_loss: true`.
+  Step 7e told the agent that any merge error means "the texts changed since" and marked the proposal `--stale`, so
+  the dream would have said something untrue and asked again. Now such a refusal is told as it is (what the copy
+  would lose), the proposal stays open, and the human's «D-17: merge, I know» merges with `accept_loss: true` and the
+  same `expect`; one line then says what `dropped` holds. The night line offers that answer for a pair with
+  `extra_words`. The extraction run never passes `accept_loss`. Only SKILL.md changed;
+  `tests/test_merge_accept_loss.py`.
+
 ## 3.9.0 — 2026-12-02
 
 ### Added
