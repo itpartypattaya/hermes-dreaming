@@ -60,7 +60,9 @@ HOME = os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
 # Configuration
 # ---------------------------------------------------------------------------
 
-ALWAYS_UNTRUSTED_SOURCES = ("cron", "subagent", "tool")
+# `oneshot` (3.9.3): Hermes >= 0.22.4 stores a finite `chat -q` / `-Q` / `-z` run under it, not `cli`, and hides it
+# from a person's session pickers as it does `tool` (gateway/session_policy.py) — a script's prompt, not speech.
+ALWAYS_UNTRUSTED_SOURCES = ("cron", "subagent", "tool", "oneshot")
 
 DEFAULT_CONFIG = {
     # IANA timezone for the diary date and for bucketing messages into "days".
@@ -75,14 +77,16 @@ DEFAULT_CONFIG = {
     "trust_sessions_without_chat": True,
     # Session sources whose role=user rows are machine prompts, not speech.
     # `cron` is always here (a job's own prompt corroborated facts before this
-    # existed). Add `cli` when scripts drive the agent non-interactively — a
-    # nightly "summarize this git diff" prompt is otherwise read as family talk,
-    # and the diff's vocabulary becomes the top "emerging theme".
+    # existed). A script that drives the agent non-interactively (`hermes chat -q`,
+    # `-Q`, `-z`) is `oneshot` since Hermes 0.22.4 and always here too; before it,
+    # such a run was `cli`, so an install on an older core adds `cli` — a nightly
+    # "summarize this git diff" prompt is otherwise read as family talk, and the
+    # diff's vocabulary becomes the top "emerging theme".
     # Machine-paced sources never count as human speech. Hermes itself groups
     # cron, subagent and tool runs that way (MACHINE_PACED_SOURCES), and a
     # subagent brief looks exactly like a person talking — same wording, same
     # role=user rows (external review, 2026-10-07).
-    "untrusted_sources": ["cron", "subagent", "tool"],  # always included, see configure()
+    "untrusted_sources": ["cron", "subagent", "tool", "oneshot"],  # always included, see configure()
     # Regexes; a message whose text matches any of them never corroborates.
     # For machine text that carries no source of its own — bridge briefs
     # ("via to-mia"), bot digests, forwarded reports — which land in whatever

@@ -113,9 +113,11 @@ a copy of the row it folds, and both copies are visible, so one compaction used
 to add +0.04 to a fact's score.
 
 **Trusted sources** (fail-closed): machine-paced sessions never corroborate —
-`cron`, `subagent` and `tool` are always untrusted, whatever `untrusted_sources`
+`cron`, `subagent`, `tool` and `oneshot` are always untrusted, whatever `untrusted_sources`
 lists (a subagent brief reads exactly like a person talking, and the core groups
-them the same way); the list adds sources such as `cli`;
+them the same way; `oneshot` is a script's `hermes chat -q` / `-z` run on Hermes >= 0.22.4, which
+the core hides from a person's session pickers as it does `tool`); the list adds sources such as `cli`
+(the same run on an older core);
 `exclude_patterns` drops machine text that has no source of its own (bridge
 briefs, forwarded digests) by regex on the content; group chats only from
 `trusted_chat_ids`;

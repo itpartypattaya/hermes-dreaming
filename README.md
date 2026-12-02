@@ -560,7 +560,7 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
 | `timezone` | IANA zone for the diary date and day-bucketing of mentions. Not set → Hermes' own `timezone`, then UTC. On Windows Python has no zone database of its own: without the `tzdata` package (`pip install tzdata` into the interpreter that runs the jobs) every zone falls back to UTC, with a warning in the job's log |
 | `trusted_chat_ids` | group chats whose messages corroborate memory (**fail-closed**: empty = none) |
 | `excluded_threads` | threads of a trusted chat that must not corroborate — `{"<chat_id>": ["<thread_id>", …]}` |
-| `untrusted_sources` | session sources that are machine prompts — `cron`, `subagent` and `tool` are always excluded; add `cli` when scripts drive the agent |
+| `untrusted_sources` | session sources that are machine prompts — `cron`, `subagent`, `tool` and `oneshot` (a script's `hermes chat -q` / `-z` run on Hermes ≥ 0.22.4) are always excluded; on an older core such a run is `cli`, so add `cli` when scripts drive the agent there |
 | `exclude_patterns` | regexes; a message whose text matches never corroborates (bridge briefs, forwarded digests — machine text with no source of its own) |
 | `trust_private_chats`, `trust_sessions_without_chat` | whether a DM, and a session with no chat metadata, count as human speech (both default `true`) |
 | `agent_names`, `extra_stopwords` | noise words for the tokenizer |

@@ -356,7 +356,7 @@ in each of them (`references/scoring.md`, "Every language").
   from the store is a separate action, only on an explicit request.
 - **Emerging themes that read like your own logs** (job names, model ids, config keys) mean a
   trusted chat has threads where the agent talks to itself: list them in `excluded_threads` (or the
-  source in `untrusted_sources`; `cron`, `subagent` and `tool` are always excluded) instead of
+  source in `untrusted_sources`; `cron`, `subagent`, `tool` and `oneshot` are always excluded) instead of
   raising the gates.
 - **The memory tool cannot touch the fact store.** Without `fact_history`, `dream-reject.py` is the
   only way to silence a fact. It writes the reject list `cache/dream-rejected.json` (text fingerprint; a
