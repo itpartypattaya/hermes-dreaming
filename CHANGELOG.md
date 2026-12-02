@@ -3,7 +3,7 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
-## Unreleased
+## 3.9.1 — 2026-12-02
 
 ### Changed
 - **"Merge, I know" for holographic 0.34.0.** holographic 0.34.0 refuses a merge whose copy says a number, a
