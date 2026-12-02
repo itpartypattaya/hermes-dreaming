@@ -3,7 +3,7 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
-## Unreleased
+## 3.9.2 — 2026-12-02
 
 ### Fixed
 - **A forgotten fact whose row is still in the store no longer wakes the agent with nothing to ask** (#54, reported
