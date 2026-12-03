@@ -1,5 +1,11 @@
 # hermes-dreaming
 
+[![Hermes Agent: Plugin](https://img.shields.io/badge/Hermes%20Agent-Plugin-purple)](https://github.com/NousResearch/hermes-agent)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
+[![Hermes: v0.21+](https://img.shields.io/badge/Hermes-v0.21%2B-green)](#установка)
+[![Tests](https://github.com/itpartypattaya/hermes-dreaming/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/itpartypattaya/hermes-dreaming/actions/workflows/tests.yml)
+[![Release](https://img.shields.io/github/v/release/itpartypattaya/hermes-dreaming)](https://github.com/itpartypattaya/hermes-dreaming/releases/latest)
+
 ![hermes-dreaming — ночная консолидация памяти для Hermes Agent](docs/banner.png)
 
 *[English version](README.md)*
