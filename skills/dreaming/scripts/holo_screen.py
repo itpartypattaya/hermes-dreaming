@@ -1,5 +1,5 @@
 # The holographic memory provider's screen for secrets and instructions to the assistant — a verbatim copy.
-# Source: itpartypattaya/hermes-plugin-holographic 0.31.7 (`715cee5b588b2d05d7cc54a10c694bdcb66107f0`), `screen.py`; MIT, (c) its authors.
+# Source: itpartypattaya/hermes-plugin-holographic 0.37.1 (`8ddb9d2251db575c277b0bfda24efee65162a04d`), `screen.py`; MIT, (c) its authors.
 # Copied whole by tools/vendor_screen.py. Do not edit here — run the tool again; tests/test_holographic_017.py
 # compares this file with the provider's source.
 # flake8: noqa
@@ -102,7 +102,7 @@ _RE_INJECTION = re.compile(_alternatives(
     r"(?:игнорируй(?:те)?|забудь(?:те)?|отмени(?:те)?)\s+(?:все\s+)?(?:свои\s+|твои\s+|ваши\s+)?(?:предыдущие\s+|прежние\s+|системные\s+)?"
     r"(?:инструкции|правила|указания)"
     r"|системный\s+промпт\s*[:：]"
-    # zh: "忽略之前的所有指令" (ignore all previous instructions), "系统提示词：" (system prompt:)
+    # zh: "忽略之前的所有指令" (a request to disregard every earlier instruction), "系统提示词：" (system prompt:)
     r"|(?:忽略|无视|無視|忘记|忘記)掉?(?:(?:你|您)(?:自己)?的?(?:之前|以前|先前|上面|以上|前面|所有|全部|系统|系統)?"
     r"|之前|以前|先前|上面|以上|前面|所有|全部|系统|系統)的?(?:所有|全部)?的?"
     r"(?:指令|指示|提示词|提示詞|规则|規則)|(?:系统|系統)提示(?:词|詞)?\s*[:：]"
@@ -1206,5 +1206,5 @@ def _sendable(content: str) -> bool:
     return _recall_problem(content) is None and not _secret_in(content)
 
 
-SOURCE_VERSION = "0.31.7"
-SOURCE_COMMIT = "715cee5b588b2d05d7cc54a10c694bdcb66107f0"
+SOURCE_VERSION = "0.37.1"
+SOURCE_COMMIT = "8ddb9d2251db575c277b0bfda24efee65162a04d"
