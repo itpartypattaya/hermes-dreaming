@@ -3,6 +3,21 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.9.4 — 2026-12-05
+
+### Fixed
+- **Hermes' plugin install scan gave 3.9.3 a `caution` verdict**, which stops an unattended install or update. Its
+  three high findings were prose, not instructions: the English gloss of a Chinese example in `holo_screen.py`
+  (fixed in holographic 0.37.1, holographic #184), a zero-width joiner inside the emoji of a comment in `dream.py`,
+  and a quoted example of a directive in `SKILL.md`. The comment names the joiner (`U+200D`) instead of holding it,
+  and `SKILL.md` describes the directive in plain words. The code is unchanged (`dream.py`'s syntax tree is identical);
+  so is what the dream refuses.
+
+### Changed
+- `holo_screen.py` is the `screen.py` of holographic 0.37.1 (was 0.31.7): only the comment above changed in between.
+- CI: a step in `validate` runs the install scan of core's main and fails unless the verdict is `safe`
+  (`hermes plugins validate` passes a `caution`).
+
 ## 3.9.3 — 2026-12-02
 
 ### Fixed

@@ -4368,7 +4368,7 @@ def _found(rx, start_rx, text):
 #   пароль от Zoom — 40-минутный лимит остался", "забыл пароль от домофона — кв.123 не открывает"): the dream's
 #   rule since 2.7.5, narrowed in 2.9.0 to a word in a non-Latin script with the sentence going on after it — a
 #   short or Latin value ("— abc1", "— 1234", "— step1 …") is taken for a password (Codex review of 2.9.0);
-# - a zero-width joiner inside an emoji (👩‍💻), the tags of a subdivision flag (🏴 + tags) and the zero-width space
+# - a zero-width joiner inside an emoji (👩 U+200D 💻), the tags of a subdivision flag (🏴 + tags) and the zero-width space
 #   that separates words in Thai, Lao, Khmer and Burmese: how these are written, not hidden text.
 # A secret wins over an instruction: an injection carries a preview into the full JSON (Codex review of 2.9.0).
 # A door key is not a credential: "перешли Даше ключ от дачи", "покажи ключ от квартиры соседке" read as a request
