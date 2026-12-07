@@ -152,10 +152,11 @@ jobs:
           from hermes_cli.plugins_install_scan import scan_plugin
           result = scan_plugin(Path(sys.argv[1]), source="community")
           print(f"verdict {result.verdict}, {len(result.findings)} findings")
-          for f in result.findings:
-              if f.severity in ("high", "critical"):
-                  print(f"::error file=plugin/{f.file},line={f.line}::{f.severity} {f.pattern_id}: {f.description}")
-          sys.exit(0 if result.verdict == "safe" else 1)
+          if result.verdict != "safe":
+              for f in result.findings:
+                  tag = "::error " if f.severity in ("high", "critical") else "::warning "
+                  print(f"{tag}file=plugin/{f.file},line={f.line}::{f.severity} {f.pattern_id}: {f.description}")
+              sys.exit(1)
           EOF
 
   # The files core writes and the dream reads (cron/jobs.json, config.yaml, memories/*.md, state.db), made by the

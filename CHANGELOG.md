@@ -3,6 +3,28 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.9.5 — 2026-12-07
+
+### Fixed
+- **Two live facts that share their first 85 characters with an earlier forgotten fact keep their "merge?" question,
+  and a forgotten text stored again under a new id no longer spends a `D-N` number every night** (code review of
+  3.9.1–3.9.4). `_scrub_copies` judged the `keep` and `copy` sides of `duplicate_pairs` by their 85-character preview
+  hashes instead of their full fingerprint (`_is_forgotten_item`), dropping a live pair on a prefix match. And a
+  previously forgotten text stored again under a new `fact_id` (no tombstone on the new row) was paired and numbered by
+  `duplicate_pairs_night` before `scrub_result` dropped it; `_sweep_proposals` then deleted the proposal and the next
+  night reopened the cooldown, burning a new `D-N` number every night and starving `duplicates.per_night = 1`. Both
+  `duplicate_pairs_night` and `_scrub_copies` now check each side with `_is_forgotten_item`.
+  `chat_stores_overview` also leaves out per-chat rows that carry a tombstone (#54).
+- **The shipped cron prompts carry 3.9.1's `accept_loss` rules.** `DREAM_PROMPT` (`install_cron.py`,
+  `examples/cron-job.example.json`) offers «D-17: merge, I know» when `copy.covered` is false, and `EXTRACT_PROMPT`
+  (`examples/cron-job-extract.example.json`) tells the extraction run never to pass `accept_loss` (the provider's own
+  `DetailsLost` error mentions it) and to leave both facts when a merge is refused for a detail.
+  `tests/test_review_395.py`.
+
+### Changed
+- CI: when `scan_plugin` returns a verdict other than `safe`, the `validate` step prints every finding (`high`/`critical`
+  as errors, the rest as warnings) instead of failing silently when no finding is `high` or `critical`.
+
 ## 3.9.4 — 2026-12-05
 
 ### Fixed
