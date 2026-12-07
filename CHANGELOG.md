@@ -3,7 +3,7 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
-## Unreleased
+## 3.9.5 — 2026-12-07
 
 ### Fixed
 - **Two live facts that share their first 85 characters with an earlier forgotten fact keep their "merge?" question,
