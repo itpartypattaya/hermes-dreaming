@@ -797,7 +797,10 @@ def chat_stores_overview(window_days, home=None):
         try:
             c = _conn(path)
             try:
-                total, new = c.execute("select count(*), coalesce(sum(created_at > ?), 0) from facts",
+                where = (" where fact_id not in (select fact_id from forgotten)"
+                         if c.execute("select 1 from sqlite_master where type='table' and name='forgotten'").fetchone()
+                         else "")
+                total, new = c.execute("select count(*), coalesce(sum(created_at > ?), 0) from facts" + where,
                                        (cutoff,)).fetchone()
             finally:
                 c.close()
@@ -6001,11 +6004,16 @@ def duplicate_pairs_night(inputs, d, excluded_ids, seen, proposals_file, now, wr
         release_pair(seen, proposals["proposals"][number]["pair_key"], number)
 
     scored = {s["fact_id"]: s for s in d.scored}
+    gone_ids = {str(i) for i in load_forgotten()}
+    gone_index = forgotten_diary_index(gone_ids) if gone_ids else {}
+    gone_hashes, gone_fps = _preview_set(gone_index), _fingerprint_set(gone_index)
     eligible = []
     for f in inputs.facts:
         fid, s = f["fact_id"], scored.get(f["fact_id"])
         if not _main_store_fact(f) or s is None or s["unsafe"] or s["rejected"] or fid in excluded_ids:
             continue
+        if (gone_fps or gone_hashes) and _is_forgotten_item(f, gone_hashes, gone_fps):
+            continue  # a forgotten text stored again under a new id would be scrubbed after numbering (review of 3.9.4)
         if fid in merges or len(f.get("content") or "") > SETTINGS.DUP_MAX_CHARS:
             continue
         # The text loaded for the night must be the text of the version read now: the provider may have changed
@@ -7378,13 +7386,21 @@ def _scrub_copies(node, hashes, fingerprints=frozenset(), _item=False):
                 # `promotions` kept the gate open and offered "[removed: …]" for memory (review of 2.7.4).
                 removed += 1
                 continue
+            elif (isinstance(value, dict)
+                  and all(isinstance(value.get(s), dict) and "fact_id" in value[s] for s in ("keep", "copy"))):
+                # A "merge?" pair (3.4.0): each side IS a fact item, judged by its full fingerprint, not its first 85
+                # characters — two live facts sharing a prefix with an earlier forgotten one stay (review of 3.9.4).
+                if any(_is_forgotten_item(value[s], hashes, fingerprints) for s in ("keep", "copy")):
+                    removed += 1
+                    continue
+                for k, v in list(value.items()):
+                    if k in ("keep", "copy"):
+                        removed += _scrub_copies(v, hashes, fingerprints, _item=True)
+                    elif isinstance(v, (dict, list)):
+                        removed += _scrub_copies(v, hashes, fingerprints)
             else:
                 removed += _scrub_copies(value, hashes, fingerprints,
                                          isinstance(value, dict) and isinstance(value.get("content"), str))
-                if isinstance(value, dict) and any(isinstance(value.get(side), dict)
-                                                   and value[side].get("content") == FORGOTTEN_COPY
-                                                   for side in ("keep", "copy")):
-                    continue  # a "merge?" pair with one text removed goes whole: half a pair is no question (#54)
             keep.append(value)
         node[:] = keep
     return removed

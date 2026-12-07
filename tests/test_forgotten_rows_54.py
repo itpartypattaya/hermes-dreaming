@@ -77,16 +77,19 @@ class ForgottenRowTests(NightBase):
         self.assertEqual(payload["stats"]["new_facts_reviewed"], len(payload["new_facts"]))
 
     def test_a_pair_with_a_forgotten_text_said_again_goes_whole(self):
+        # Forgotten after the pass paired the facts, before `scrub_result`: a text already forgotten before the pass is
+        # left out of `duplicate_pairs` up front (or it would spend a number every night), so only a forget while the
+        # pass ran reaches `_scrub_copies`.
         old = self.fact(BRIDGE[0])
-        dream.forget_sweep()  # the diary index learns the text
-        self.forget(old)
-        dream.forget_sweep()  # and keeps its fingerprint as a forgotten one
-        again = self.fact(BRIDGE[0])  # said again: a new id, no tombstone
+        dream.forget_sweep()  # the diary index learns the text under `old`
+        self.change(old, "Лена ходит в бассейн по субботам утром.")
+        again = self.fact(BRIDGE[0])  # said again: a new id, no tombstone of its own
         self.fact(BRIDGE[1])
         result = self.night(answer=None)
         self.assertTrue(any(again in (p["keep"]["fact_id"], p["copy"]["fact_id"])
                             for p in result.get("duplicate_pairs", [])),
                         "the precondition: tonight pairs the text said again")
+        self.forget(old)
         dream.scrub_result(result)
         self.assertEqual(result.get("duplicate_pairs", []), [], "no question with one text removed")
         self.assertEqual(result["stats"]["duplicate_pairs_published"], 0)
