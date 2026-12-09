@@ -3,6 +3,37 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.12.0 — 2026-12-10
+
+From a review of the week's changes (Fable, 2026-12-09) and the `expect` that holographic 0.43.0 put on ratings.
+
+### Changed
+- **A late "yes" confirms the text it was asked about.** A `confirm_ask` question about the agent's own conclusion
+  can be answered days later. If the fact changed in the meantime, the confirmation counted for the new text the
+  person never saw: its trust rose and it read as person-confirmed. The item now carries the `version_id` of the
+  text it shows, and `call_on_yes` passes it as `expect`. With holographic ≥ 0.43.0, a changed fact answers
+  `changed_since`, and the agent confirms nothing and asks again about the new text.
+- **The same-night calls carry it too.** `confirm`, `trust_feedback` (`unhelpful`) and the `keywords_needed` update
+  pass the same `expect`, so a vote or keywords never land on a text changed after the pass read it. A version is
+  published only when the store's current version holds exactly the text the item shows. A store whose versions
+  keep no text, or an older provider, gets the calls as before.
+- **Step 7 shows `expect` in every call it spells out** (`end`, `change`, `correct`, `forget`), not only in the
+  sentence above them. It also covers two cases:
+  - a `changed_since` that names the fact with `null` means a repeated `forget` already went through: remove the
+    memory entry and do not ask again;
+  - a version without a `version_id` (a fact another program wrote, on holographic before 0.44.1) is written
+    without `expect`.
+- CI: the whole suite runs against holographic v0.44.1 (was v0.43.0). `screen.py` is unchanged between them.
+
+### Fixed
+- A jsonl fact source saved with a byte-order mark (some Windows tools) lost its first fact on every pass.
+- A time value the pass cannot read is no longer quoted in the cron log. With a wrong column mapping it is a slice of
+  fact text.
+- `install.py` named the wrong reason for an ignored `extra_fact_sources` entry when a later entry reused its label
+  ("label already used" instead of, for example, "fact_store_path is missing").
+
+`tests/test_feedback_expect_312.py`.
+
 ## 3.11.0 — 2026-12-09
 
 ### Changed
