@@ -3,6 +3,16 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.11.0 — 2026-12-09
+
+### Changed
+- **"Forget it" passes `expect` too.** A human's "forget it" to a decay question now sends the version the agent
+  read in `history` with `fact_store forget`, as 3.10.0 does for `end` / `change` / `correct`. With holographic
+  ≥ 0.43.0, a fact that someone changed after the check is not deleted together with its new text: the provider
+  answers `changed_since`, the agent removes nothing (the memory entry included) and asks again with the new text.
+  Older providers ignore `expect`, so the `history` check stays. `tests/test_decay_expect.py`.
+- CI: the whole suite runs against holographic v0.43.0 (was v0.42.0). `screen.py` is unchanged between them.
+
 ## 3.10.0 — 2026-12-09
 
 ### Changed
