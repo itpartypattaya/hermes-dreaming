@@ -1,7 +1,7 @@
 ---
 name: dreaming
 description: "Memory dreaming: nightly consolidation, questions, rejects, and the human's answers to its questions."
-version: 3.11.0
+version: 3.12.0
 author: "Anton Vaskov (itpartypattaya), https://t.me/passone"
 license: MIT
 compatibility: Hermes Agent >= 0.21 (checked against 0.23.0)
@@ -186,15 +186,23 @@ in each of them (`references/scoring.md`, "Every language").
    `version_id` as `expect: {"<fact_id>": <version_id>}` with `end` / `change` / `correct` (holographic ≥ 0.42.0)
    and with `forget` (holographic ≥ 0.43.0): the provider then refuses the write with `changed_since` if the
    fact changed after your `history` call, and nothing is written or deleted — read `history` again and ask
-   again with the new text. Older providers ignore it, so the `history` check stays:
-   - "no longer true / outdated" → `fact_store end {fact_id}` (`valid_to` only if the human names the
-     date): it leaves the store's present and every dream section, so no reject is needed;
-   - "it changed" → `fact_store change {fact_id, content}` with the new state;
-   - "that was wrong" → `fact_store correct {fact_id, content}` with the right text; a fact with nothing
-     true left in it → ask whether to forget it, and `forget` only on a yes;
+   again with the new text. Older providers ignore it, so the `history` check stays. A version with no
+   `version_id` (a fact another program wrote, on holographic before 0.44.1) has nothing to pass: write
+   without `expect`, the `history` check is the guard:
+   - "no longer true / outdated" → `fact_store end {fact_id, expect: {"<fact_id>": <version_id>}}`
+     (`valid_to` only if the human names the date): it leaves the store's present and every dream section,
+     so no reject is needed;
+   - "it changed" → `fact_store change {fact_id, content, expect: {"<fact_id>": <version_id>}}` with the
+     new state;
+   - "that was wrong" → `fact_store correct {fact_id, content, expect: {"<fact_id>": <version_id>}}` with
+     the right text; a fact with nothing true left in it → ask whether to forget it, and `forget` only on a
+     yes;
    - "forget it" → `fact_store forget {fact_id, expect: {"<fact_id>": <version_id>}}` — final, the store's
      fact history goes too — **and** remove the memory entry that carries it (`memory` remove); after a
-     `changed_since` remove nothing and ask again. Only on the human's words, never on your own.
+     `changed_since` remove nothing and ask again. A `changed_since` that names the fact with `null` (a
+     repeated call whose first answer was lost) means the forget went through: `history` says
+     `forgotten: true`; remove the memory entry and do not ask again. Only on the human's words, never on
+     your own.
 
    Without `fact_history` an outdated **fact** → `dream-reject.py`, as before. An outdated **memory
    entry** → `memory` remove or patch (the reject list does not filter memory entries). "Still
@@ -203,7 +211,9 @@ in each of them (`references/scoring.md`, "Every language").
    marker (📌 by default) are never asked about.
 7a. **`trust_feedback` — teach retrieval, not memory.** Each item is a fact a human already
    rejected that the fact store still trusts (so the provider keeps injecting it into ordinary
-   turns). For each, call `fact_feedback` with `action="unhelpful"` and that `fact_id` — one call
+   turns). For each, make the item's `call`: `fact_feedback` with `action="unhelpful"`, that `fact_id`
+   and the item's `expect` when it has one (holographic ≥ 0.43.0: the vote counts only while the fact
+   still holds the text the human rejected; a `changed_since` → skip the item tonight) — one call
    per item, nothing else. It changes no memory entry and deletes nothing: trust drops by 0.10, and
    below the item's `floor` (the store's own threshold, 0.3 by default) the fact leaves search and prefetch. If the tool is not in this session, skip the
    section silently. In the report: one line with the count, no ids. A rejected secret arrives as
@@ -211,7 +221,8 @@ in each of them (`references/scoring.md`, "Every language").
 7b. **`keywords_needed` — let search find the fact by other words.** holographic ≥ 0.6.0 finds a
    fact by words it does not contain only through its keywords. For each item call `fact_store`
    `action="update"` with its `fact_id` and `keywords`: 3–8 words a person might ask with that the
-   fact lacks — synonyms, other roots, translations into the household's languages
+   fact lacks, and the item's `expect` when its `call` has one (keywords written for the text shown; a
+   `changed_since` → skip the item tonight) — synonyms, other roots, translations into the household's languages
    ("Mom's birthday is May 3" → birth date, anniversary, день рождения). No names already in the
    text, no secrets, no instructions. The fact's text, trust and memory stay as they are; it is not
    part of the write budget and not news for the report. No `keywords` parameter on `fact_store`
@@ -247,11 +258,14 @@ in each of them (`references/scoring.md`, "Every language").
    and neither negate it nor give it a new number (naming the topic is not saying it again; negation
    is read as the conflict check reads it, by the same word form — best effort). Rare by design: on a live family store of
    58 facts the looser "mentions the topic" rule offered 26, this one none. For each, call
-   `fact_feedback` with `action="confirmed"` and that `fact_id` —
+   `fact_feedback` with `action="confirmed"`, that `fact_id` and the item's `expect` when its `call`
+   has one (a `changed_since` → skip the item tonight) —
    one call per item, nothing else: trust +0.05, at most once a night per fact. A conclusion of yours
    (origin `inferred`) whose words people used again is not here but in **`confirm_ask`**: words are
    not their confirmation, so ask the person once, in your own words, whether it is true, and make the
-   item's `call_on_yes` (the same `fact_feedback` call) only on their yes; a no is a human answer like
+   item's `call_on_yes` (the same `fact_feedback` call, with the `expect` of the version you asked about)
+   only on their yes — a yes may come days later: a `changed_since` means the fact changed since you asked,
+   so confirm nothing and ask again about the new text; a no is a human answer like
    any other (was wrong → `correct`, no longer true → `end`). Never confirm one on your own; at most 3 a
    night, and an unanswered one rests like any question. A fact the store counted a confirmation of in the
    last 30 days is not offered; at most 10 a night. No `confirmed` action on `fact_feedback` (an older

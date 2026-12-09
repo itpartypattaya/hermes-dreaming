@@ -1547,10 +1547,9 @@ def _read_generic_facts(path, src, cols, table):
     raw = _load_generic_sqlite(path, cols, table) if src == "sqlite" else _load_jsonl(path, cols)
     unread = [(cols[k], r.get(cols[k])) for r in raw for k in ("created_at", "updated_at")
               if r.get(cols[k]) not in (None, "") and _ts_text(r.get(cols[k])) is None]
-    if unread:
+    if unread:  # the value itself is not quoted: a wrong column mapping makes it a slice of fact text (3.12.0)
         print(f"[dream] warn: {len(unread)} time value(s) in {'/'.join(sorted({c for c, _ in unread}))} of "
-              f"{path} cannot be read (e.g. {str(unread[0][1])[:40]!r}) — those facts have no age",
-              file=sys.stderr)
+              f"{path} cannot be read — those facts have no age", file=sys.stderr)
     return [f for f in (_normalize_fact(r, cols) for r in raw) if f]
 
 
@@ -1563,6 +1562,7 @@ def _load_holographic(db):
     c = _conn(db)
     try:
         origins = _fact_origins(c)
+        heads = _fact_heads(c)
         query = "select " + ",".join(FACT_FIELDS) + " from facts"
         if c.execute("select 1 from sqlite_master where type='table' and name='forgotten'").fetchone():
             (kept,) = c.execute("select count(*) from facts join forgotten using (fact_id)").fetchone()
@@ -1575,6 +1575,9 @@ def _load_holographic(db):
             row["tags"], row["keywords"] = split_keywords(row.get("tags"))
             if origins.get(row["fact_id"]):
                 row["origin"] = origins[row["fact_id"]]
+            head = heads.get(row["fact_id"])
+            if head is not None and head[1] == row["content"]:  # only the version that holds this very text
+                row["version_id"] = head[0]
             rows.append(row)
     finally:
         c.close()  # the sqlite3 context manager commits but does NOT close
@@ -1602,6 +1605,26 @@ def _fact_origins(conn):
         return out
     except sqlite3.Error:
         return {}
+
+
+def _fact_heads(conn):
+    """{fact_id: (version_id, text)} of the current versions (holographic >= 0.8.0): the version `expect` takes
+    (holographic >= 0.43.0 on fact_feedback and update). Read apart from `facts`, so `_load_holographic` publishes a
+    version only with the text it holds. {} for a store whose versions keep no text, or none (3.12.0)."""
+    if "content" not in _table_columns(conn, "fact_versions"):
+        return {}
+    try:
+        return {int(f): (int(v), t) for f, v, t in conn.execute(
+            "SELECT fact_id, version_id, content FROM fact_versions WHERE status = 'current'")}
+    except sqlite3.Error:
+        return {}
+
+
+def _expect_of(fact):
+    """{"expect": {"<id>": <version_id>}} for a call on *fact*, {} without a version: a rating or keywords given to
+    the text the item shows only while the fact still holds it (holographic >= 0.43.0; older ones ignore it)."""
+    version = fact.get("version_id")
+    return {"expect": {str(fact["fact_id"]): version}} if isinstance(version, int) else {}
 
 
 KEYWORDS_MARK = "keywords: "
@@ -1647,7 +1670,7 @@ def _load_generic_sqlite(db, cols, table=None):
 
 def _load_jsonl(path, cols):
     out = []
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:  # a BOM (Windows tools) is not part of the first line's JSON
         for n, line in enumerate(f, 1):
             line = line.strip()
             if not line:
@@ -3697,7 +3720,7 @@ def trust_feedback_items(suppressed, rejected, fact_source_name, floor=None):
             "rejected_reason": reason[:160],
             "why": (f"rejected by a human{' on ' + when if when else ''}, but the store still "
                     f"trusts it at {round(trust, 2)} — prefetch keeps offering it"),
-            "call": {"tool": "fact_feedback", "action": "unhelpful", "fact_id": s["fact_id"]},
+            "call": {"tool": "fact_feedback", "action": "unhelpful", "fact_id": s["fact_id"], **_expect_of(s)},
         })
     out.sort(key=lambda i: -i["trust"])
     return out
@@ -3781,7 +3804,9 @@ def confirm_items(safe, messages, by_store, fact_source_name, db=None, rules=Non
             out.append({"fact_id": s["fact_id"], "content": s["content"][:200], "days": len(days),
                         **({"origin": s["origin"]} if s.get("origin") else {}),
                         "fingerprint": _fact_fingerprint(s["content"]),
-                        "call": {"tool": "fact_feedback", "action": "confirmed", "fact_id": s["fact_id"]}})
+                        **({"version_id": s["version_id"]} if _expect_of(s) else {}),
+                        "call": {"tool": "fact_feedback", "action": "confirmed", "fact_id": s["fact_id"],
+                                 **_expect_of(s)}})
     out.sort(key=lambda i: (-i["days"], i["fact_id"]))
     return out
 
@@ -3806,7 +3831,7 @@ def keywords_needed_items(safe, fact_source_name):
             "fingerprint": _fact_fingerprint(s["content"]),
             "retrieval_count": s["meta"]["rc"],
             "call": {"tool": "fact_store", "action": "update", "fact_id": s["fact_id"],
-                     "keywords": ["3-8 words a person might ask with that the fact lacks"]},
+                     "keywords": ["3-8 words a person might ask with that the fact lacks"], **_expect_of(s)},
         })
     out.sort(key=lambda i: (-i["retrieval_count"], str(i["fact_id"])))
     return out

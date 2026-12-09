@@ -221,13 +221,14 @@ def check_extra_fact_sources(dream, r):
         r.bad("extra_fact_sources is not a list — every entry is ignored")
         return
     valid = dream.extra_fact_sources_settings(quiet=True)
-    valid_labels = {e["label"] for e in valid}
+    kept_labels = set()  # the labels of the entries kept before this one, as the pass checks them (3.12.0)
     pending = list(valid)  # each validated entry is matched once, so a repeated entry is reported as ignored
     for n, entry in enumerate(raw, 1):
         if entry in pending:
             pending.remove(entry)
+            kept_labels.add(entry["label"])
             continue
-        problem = dream._extra_entry_problem(entry, valid_labels) or "not kept"
+        problem = dream._extra_entry_problem(entry, kept_labels) or "not kept"
         r.bad(f"extra_fact_sources entry {n} is ignored by the pass: {problem}")
     for entry in valid:
         label, kind = entry["label"], entry["fact_source"]
