@@ -183,17 +183,18 @@ in each of them (`references/scoring.md`, "Every language").
    question: before `end` / `change` / `correct` / `forget`, call `fact_store history {fact_id}` — when the
    current version's text is not the text the human was shown, show the new text and ask again instead (a
    `forget` of a fact changed since deletes the new text, for good). When it is, pass that version's
-   `version_id` with `end` / `change` / `correct` as `expect: {"<fact_id>": <version_id>}`: holographic ≥ 0.42.0
-   then refuses the write with `changed_since` if the fact changed after your `history` call, and nothing is
-   written — read `history` again and ask again with the new text. Older providers ignore it, so the
-   `history` check stays. `forget` takes no `expect`:
+   `version_id` as `expect: {"<fact_id>": <version_id>}` with `end` / `change` / `correct` (holographic ≥ 0.42.0)
+   and with `forget` (holographic ≥ 0.43.0): the provider then refuses the write with `changed_since` if the
+   fact changed after your `history` call, and nothing is written or deleted — read `history` again and ask
+   again with the new text. Older providers ignore it, so the `history` check stays:
    - "no longer true / outdated" → `fact_store end {fact_id}` (`valid_to` only if the human names the
      date): it leaves the store's present and every dream section, so no reject is needed;
    - "it changed" → `fact_store change {fact_id, content}` with the new state;
    - "that was wrong" → `fact_store correct {fact_id, content}` with the right text; a fact with nothing
      true left in it → ask whether to forget it, and `forget` only on a yes;
-   - "forget it" → `fact_store forget {fact_id}` — final, the store's fact history goes too — **and** remove the
-     memory entry that carries it (`memory` remove). Only on the human's words, never on your own.
+   - "forget it" → `fact_store forget {fact_id, expect: {"<fact_id>": <version_id>}}` — final, the store's
+     fact history goes too — **and** remove the memory entry that carries it (`memory` remove); after a
+     `changed_since` remove nothing and ask again. Only on the human's words, never on your own.
 
    Without `fact_history` an outdated **fact** → `dream-reject.py`, as before. An outdated **memory
    entry** → `memory` remove or patch (the reject list does not filter memory entries). "Still

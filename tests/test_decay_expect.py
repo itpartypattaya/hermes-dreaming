@@ -6,7 +6,9 @@ Requirements:
   human was shown it passes that version's `version_id` as `expect`, so a change that lands between the check and
   the write is refused (`changed_since`) instead of being overwritten; on `changed_since` it reads `history` again
   and asks again with the new text;
-- providers before 0.42.0 ignore `expect` on these writes, so the `history` check stays; `forget` takes no `expect`;
+- providers before 0.42.0 ignore `expect` on these writes, so the `history` check stays;
+- a `forget` on the human's "forget it" carries the same `expect` (holographic >= 0.43.0), so a fact changed after
+  `history` is not deleted with its new text;
 - the call the step describes works against holographic's own code when it is at hand: the version `history`
   showed lets the write through, a change after it stops the write and nothing is written.
 
@@ -51,11 +53,16 @@ class StepSevenTextTests(unittest.TestCase):
         self.assertIn("`changed_since`", self.step7)
         self.assertIn("read `history` again and ask again with the new text", self.step7)
 
-    def test_older_providers_keep_the_history_check_and_forget_has_no_expect(self):
+    def test_older_providers_keep_the_history_check(self):
         self.assertIn("holographic ≥ 0.42.0", self.step7)
         self.assertIn("Older providers ignore it, so the `history` check stays", self.step7)
-        self.assertIn("`forget` takes no `expect`", self.step7)
         self.assertNotIn("only a merge checks versions", self.step7)
+
+    def test_forget_carries_the_version_too(self):
+        self.assertIn("and with `forget` (holographic ≥ 0.43.0)", self.step7)
+        self.assertNotIn("`forget` takes no `expect`", self.step7)
+        self.assertIn('`fact_store forget {fact_id, expect: {"<fact_id>": <version_id>}}`', self.step7)
+        self.assertIn("after a `changed_since` remove nothing and ask again", self.step7)
 
 
 class ProviderExpectTests(unittest.TestCase):

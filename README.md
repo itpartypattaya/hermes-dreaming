@@ -108,7 +108,8 @@ With holographic ≥ 0.8.0 (`stats.fact_history: true`) a human's answer about a
 store, which keeps the fact's history: "no longer true" → `fact_store end`, "it changed" → `change`,
 "that was wrong" → `correct`, "forget it" → `forget` (final: the store's fact history goes too) plus removing the
 memory entry that carries it. The answer may come days later, so the agent first reads `history`: a text
-changed since is asked about again, and with holographic ≥ 0.42.0 the write carries that version as `expect`,
+changed since is asked about again, and with holographic ≥ 0.42.0 (≥ 0.43.0 for `forget`) the write carries that
+version as `expect`,
 so a change landing between the check and the write is refused (`changed_since`) rather than overwritten.
 After a `forget` the store keeps only a tombstone — the id, never the
 text — and this skill removes its own copies of the fact by that id: the last payload, the reject
