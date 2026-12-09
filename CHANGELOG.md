@@ -3,6 +3,18 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.10.0 — 2026-12-09
+
+### Changed
+- **An answer to a decay or conflict question writes only the fact the human was shown.** The answer may come days
+  later, so step 7 still reads `fact_store history` first and asks again when the text changed. It now also passes
+  the `version_id` it read as `expect: {"<fact_id>": <version_id>}` with `end` / `change` / `correct`. With
+  holographic ≥ 0.42.0, a change that lands between the check and the write is refused with `changed_since`, and
+  nothing is written. The agent reads `history` again and asks again with the new text. Older providers ignore
+  `expect` on these writes, so the `history` check stays. `forget` takes no `expect`. Step 6 does the same before a
+  `change` that follows a human's answer. `tests/test_decay_expect.py`.
+- CI: the whole suite runs against holographic v0.42.0 (was v0.37.1). `screen.py` is unchanged between them.
+
 ## 3.9.5 — 2026-12-07
 
 ### Fixed

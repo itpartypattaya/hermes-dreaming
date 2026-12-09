@@ -1,7 +1,7 @@
 ---
 name: dreaming
 description: "Memory dreaming: nightly consolidation, questions, rejects, and the human's answers to its questions."
-version: 3.9.5
+version: 3.10.0
 author: "Anton Vaskov (itpartypattaya), https://t.me/passone"
 license: MIT
 compatibility: Hermes Agent >= 0.21 (checked against 0.23.0)
@@ -173,15 +173,20 @@ in each of them (`references/scoring.md`, "Every language").
    answer. With `stats.fact_history: true`, when the older statement is also a fact of the store,
    `fact_store change {fact_id: <older>, content: <newer>}` keeps its history instead of a second fact.
    Give `change` the newer statement's `origin` (holographic ≥ 0.15.0) — the candidate's own `origin`
-   when it has one, none when it has none: matching words do not make it `said`. Never `forget` a fact
+   when it has one, none when it has none: matching words do not make it `said`. A `change` that follows
+   a human's answer reads `history` and passes `expect` as in step 7. Never `forget` a fact
    to tidy up or deduplicate, whatever a tool's hint suggests: `forget` follows a human's "forget it"
    only. It deletes the fact and its versions from the store; step 7c describes the copies this skill cleans.
 7. **Decay questions.** `fact_decays` and `md_decays` are questions, not deletion candidates. The
    human's answer is closed by substance. With `stats.fact_history: true` (holographic >= 0.8.0) a
    **fact** is closed through the store, which keeps its history. The answer may come days after the
-   question, and only a merge checks versions (`expect`): before `end` / `change` / `correct` / `forget`, call
-   `fact_store history {fact_id}` — when the current version's text is not the text the human was shown,
-   show the new text and ask again instead (a `forget` of a fact changed since deletes the new text, for good):
+   question: before `end` / `change` / `correct` / `forget`, call `fact_store history {fact_id}` — when the
+   current version's text is not the text the human was shown, show the new text and ask again instead (a
+   `forget` of a fact changed since deletes the new text, for good). When it is, pass that version's
+   `version_id` with `end` / `change` / `correct` as `expect: {"<fact_id>": <version_id>}`: holographic ≥ 0.42.0
+   then refuses the write with `changed_since` if the fact changed after your `history` call, and nothing is
+   written — read `history` again and ask again with the new text. Older providers ignore it, so the
+   `history` check stays. `forget` takes no `expect`:
    - "no longer true / outdated" → `fact_store end {fact_id}` (`valid_to` only if the human names the
      date): it leaves the store's present and every dream section, so no reject is needed;
    - "it changed" → `fact_store change {fact_id, content}` with the new state;
