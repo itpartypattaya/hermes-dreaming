@@ -3,6 +3,12 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.13.2 — 2026-12-10
+
+- **The owner's word is «мост».** The night's line now invites the owner to say «мост» in the DM (the bridge is called
+  so everywhere else); in the DM both «мост» and the older «обмен» open a batch, so an invitation already sent still
+  works.
+
 ## 3.13.1 — 2026-12-10
 
 - **The «обмен» reminder no longer wakes the agent every night.** With 40 facts waiting, each night woke the agent (a

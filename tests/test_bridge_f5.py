@@ -1,4 +1,4 @@
-"""The fact bridge's step of the dream (holographic's docs/bridge.md 5.1, phase F5): «обмен».
+"""The fact bridge's step of the dream (holographic's docs/bridge.md 5.1, phase F5): «мост».
 
 The requirement, in the owner's words: when my memory plugin is set to send facts from here to my PC, the dream tells
 me at night how many facts wait for my decision, even on a night with nothing else to say — otherwise nobody asks and
@@ -100,7 +100,7 @@ class BridgeNight(DreamFixture):
             con.execute("insert or ignore into sessions (id, source, chat_type, chat_id) values (?,?,?,?)",
                         (sid, "cron", None, None))
             prompt = 'skill text… {"note":"…","generated_at":"' + result["generated_at"] + '","stats":{}}'
-            for role, text, after in (("user", prompt, 0), ("assistant", "Forty facts wait: say «обмен».", 30)):
+            for role, text, after in (("user", prompt, 0), ("assistant", "Forty facts wait: say «мост».", 30)):
                 con.execute("insert into messages (session_id, role, content, timestamp) values (?,?,?,?)",
                             (sid, role, text, moment.timestamp() + after))
             con.commit()
@@ -192,6 +192,23 @@ class BridgeNight(DreamFixture):
         (alert,) = [a for a in result["alerts"] if a["kind"] == "bridge_unavailable"]
         self.assertEqual((alert["code"], alert["pairs"]), ("not_a_source", ["p0"]))
         self.assertEqual(result["bridge"], [{"pair": PAIR, "waiting": 2, "batches": 1}])
+
+
+class BridgeWord(unittest.TestCase):
+    """The owner's word for the bridge is «мост» (10.12.2026: «мы везде мост его назвали»): the night invites with it,
+    and in the DM both «мост» and the older «обмен» open a batch, so an invitation already sent still works."""
+
+    def test_the_night_says_most_and_the_dm_understands_both_words(self):
+        from test_dream import ROOT
+
+        text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        step = text[text.index("7f. **`bridge`"):text.index("\n7g.") if "\n7g." in text else None]
+        night = step[step.index("At night"):step.index("In the owner's DM")]
+        dm = step[step.index("In the owner's DM"):]
+        self.assertIn("«мост»", night)
+        self.assertNotIn("обмен", night.lower(), "the night's invitation uses the owner's word only")
+        for word in ("«мост»", "«обмен»"):
+            self.assertIn(word, dm[:200], "the DM opens a batch on either word")
 
 
 # A multimodal turn of the owner's DM as Hermes stores it: the caption, the image marker, and the recall the provider
