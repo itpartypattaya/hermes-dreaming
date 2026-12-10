@@ -386,6 +386,22 @@ people, trust only the owner's chats.
 Optional live task-outcome reports and recorded retrieval explanations (no second text cache or model calls):
 [docs/experience.md](docs/experience.md). These reports do not change trust or ranking.
 
+### Facts that may go to your PC (the fact bridge)
+
+holographic's fact bridge passes facts between this store and holographic-memory on the owner's computer; a fact
+leaves only after its owner approved that exact text. When the plugin's configuration says a pair sends from here
+(`bridge_received.<pair>.send_from` in `config.yaml`), each pass asks the plugin how many facts wait
+(`python -m bridge_endpoint candidates` in `$HERMES_HOME/plugins/holographic`, no stdin) and keeps **counts only**
+(`bridge` in the JSON, `stats.bridge_waiting`): no text, no address. Waiting facts are work on their own, so a night
+with nothing else still wakes the agent, and its report says in one line how many wait. The facts themselves are
+shown only in the owner's DM with the agent, when the owner asks («обмен», "bridge"): the plugin's `fact_bridge`
+tool loads the texts at that moment and records the owner's answer (SKILL step 7f). The night's report never carries
+them, since it may be delivered to a group or a topic. Without such a pair the step says nothing and starts no
+process; `"bridge": {"enabled": false}` in `dreaming.json` turns it off, `plugin_dir` / `python` point elsewhere.
+A turn with a photo keeps the recall Hermes injected into it inside the message row itself; the pass and the extraction
+read messages without that `<memory-context>` block, so a recalled fact — a received one included — is never taken
+for the owner's words and never stored again from there.
+
 ## Optional cloud judge (off by default)
 
 The rules decide that a message mentions a fact when the two share enough words. That is cheap and predictable,

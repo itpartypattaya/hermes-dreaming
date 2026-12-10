@@ -38,6 +38,7 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -1350,6 +1351,11 @@ HARNESS_INSERTS = (
 )
 
 
+# The fenced recall Hermes adds to a turn (agent/memory_context.build_memory_context_block); an unclosed one runs to
+# the end of the text (a row cut by compaction).
+MEMORY_CONTEXT_RE = re.compile(r"<memory-context>.*?(?:</memory-context>|\Z)", re.DOTALL)
+
+
 def is_harness_envelope(text):
     """True for harness service inserts that are not human speech."""
     raw = text or ""
@@ -1878,6 +1884,12 @@ def load_messages(db, days):
         source, chat_type, chat_id, thread_id, user_id, session_row = row[6:12]
         if not sess_cols and str(sid or "").startswith("cron_"):
             source = "cron"
+        # A multimodal turn (a photo with a caption) keeps the recall the memory provider injected as a text part of
+        # the row itself (core: turn_context._append_multimodal_context, #71998): memory, not speech. With
+        # holographic's fact bridge it holds the owner's received facts, which would go to the shared store through
+        # extraction (review of F4); recall corroborating its own facts is wrong in any case.
+        if content and "<memory-context>" in content:  # only then: other rows stay byte for byte as they were
+            content = MEMORY_CONTEXT_RE.sub(" ", content).strip()
         if not content or not (role == "user" or observed == 1):
             continue
         store = _message_store(source, chat_id, thread_id, user_id, scope) if promote else None
@@ -6553,6 +6565,71 @@ def judge_score(labels_path):
     return 0
 
 
+# -- the fact bridge: facts waiting for the owner's approval to go to the owner's PC (holographic, bridge phase F5) ----
+BRIDGE_TIMEOUT_SEC = 120
+BRIDGE_CODES = frozenset({"bad_request", "internal_error", "store_too_new", "not_a_source", "no_plugin", "no_answer",
+                          "timeout"})
+
+
+def bridge_waiting(home=None):
+    """(section, alert) of the fact bridge (holographic's docs/bridge.md 5.1): for each pair that sends from this
+    profile (`bridge_received.<pair>.send_from` in config.yaml), how many facts of its store wait for the owner's
+    decision — `[{"pair", "waiting", "batches"}]`, counts only. The plugin answers with addresses and fingerprints
+    (`python -m bridge_endpoint candidates`); this pass keeps neither: the texts are loaded only when the owner asks to
+    see a batch in the DM with the agent (`fact_bridge show`), so a forget at the source leaves nothing here (T-APR-09).
+    No pair sends, another fact source, or `bridge.enabled: false` in dreaming.json: ([], None) — the step says
+    nothing. A pair configured but the plugin not answering: an alert with a code, never the plugin's output."""
+    cfg = SETTINGS.CONFIG.get("bridge") or {}
+    if not isinstance(cfg, dict) or cfg.get("enabled") is False or fact_source() != "holographic":
+        return [], None
+    home = home or HOME
+    if cfg.get("enabled") is not True and "send_from" not in (_hermes_config_text(home) or ""):
+        return [], None  # no pair sends: no plugin process is started at all
+    plugin = str(cfg.get("plugin_dir") or os.path.join(home, "plugins", "holographic"))
+    python = str(cfg.get("python") or sys.executable)
+
+    def unavailable(code):
+        return [], {"kind": "bridge_unavailable", "code": code,
+                    "message": "The fact bridge has a pair that sends from here, but its waiting facts could not be "
+                               f"counted tonight ({code}). Nothing was asked about them; the next pass tries again."}
+
+    if not os.path.isfile(os.path.join(plugin, "bridge_endpoint.py")):
+        return unavailable("no_plugin")
+    try:  # the plugin's own launcher: no stdin, nothing of the store but codes, counts, addresses and fingerprints
+        done = subprocess.run([python, "-m", "bridge_endpoint", "candidates", "--hermes-home", str(home)], cwd=plugin,
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=BRIDGE_TIMEOUT_SEC)
+    except subprocess.TimeoutExpired:
+        return unavailable("timeout")
+    except OSError:
+        return unavailable("no_answer")
+    try:
+        answer = json.loads(done.stdout.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return unavailable("no_answer")
+    if not isinstance(answer, dict) or answer.get("protocol") != "bridge/1":
+        return unavailable("no_answer")
+    if isinstance(answer.get("error"), dict) or not isinstance(answer.get("pairs"), list):
+        code = (answer.get("error") or {}).get("code") if isinstance(answer.get("error"), dict) else None
+        return unavailable(code if code in BRIDGE_CODES else "no_answer")
+    section, failed = [], []
+    for pair in answer["pairs"]:
+        if not isinstance(pair, dict) or not isinstance(pair.get("pair"), str):
+            continue
+        if isinstance(pair.get("error"), dict):  # one pair the plugin could not count: its alert, the others go on
+            code = pair["error"].get("code")
+            failed.append((pair["pair"], code if code in BRIDGE_CODES else "no_answer"))
+            continue
+        waiting = pair.get("pending")
+        if isinstance(waiting, int) and not isinstance(waiting, bool) and waiting > 0:
+            batches = pair.get("batches")
+            section.append({"pair": pair["pair"], "waiting": waiting,
+                            "batches": len(batches) if isinstance(batches, list) else 0})
+    if failed:
+        _, alert = unavailable(failed[0][1])
+        return section, {**alert, "pairs": [name for name, _ in failed]}
+    return section, None
+
+
 @_message_pass
 def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
         rejected_state_path=None, seen_state_path=None, snapshot_state_path=None, judge=None,
@@ -6674,6 +6751,9 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
         alerts.append(judge_alert)
     if dups.alert:
         alerts.append(dups.alert)
+    bridge, bridge_alert = bridge_waiting()
+    if bridge_alert:
+        alerts.append(bridge_alert)
     store_note = fact_store_note()
     chat_stores = chat_stores_overview(window_days)
     diary = build_diary(window_days, len([f for f in facts if not _extra_fact(f)]), len(messages),
@@ -6736,6 +6816,9 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
                   # Duplicates across the store (3.4.0): found, put to the human, resting (cooldown or "these
                   # are different"), left for another night — or why the search did not run.
                   **dups.stats,
+                  # The fact bridge: facts that wait for the owner's approval to go to the PC. Work on its own
+                  # (the pre-check wakes for it, T-APR-10); absent without a pair that sends from here.
+                  **({"bridge_waiting": sum(p.get("waiting", 0) for p in bridge)} if bridge else {}),
                   "alerts": len(alerts)},
         "memory_usage": usage,
         "alerts": alerts,
@@ -6763,6 +6846,8 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
     if dups.items:
         # "Merge?" questions (3.4.0): both texts whole, the proposal number the human answers to.
         result["duplicate_pairs"] = dups.items
+    if bridge:
+        result["bridge"] = bridge  # counts per pair, never a text: the batch is shown in the owner's DM (SKILL 7f)
     if judge_stats:
         result["stats"]["judge"] = judge_stats  # counts only; present when the judge is on (or set but broken)
     # Present only when there is something to say: a single shared store keeps the output it always had.
