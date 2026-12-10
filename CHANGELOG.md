@@ -3,6 +3,19 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.13.0 — 2026-12-10
+
+For the fact bridge of holographic 0.49.0 with holographic-memory (the memory of Claude Code and Codex on a PC).
+
+- **Step «обмен».** When a pair of holographic sends facts to the PC (`bridge_received.<pair>.send_from`), the night
+  counts the facts waiting for the owner's approval and invites the owner to say «обмен» in the DM; there the agent
+  shows a batch with `fact_bridge` and passes the owner's answer on in a later turn. The dream keeps counts only,
+  never fact text or addresses. A night with only waiting facts still wakes the agent. Without a sending pair nothing
+  changes. A pair the plugin cannot answer raises one alert naming each pair with its code.
+- **Recall is not speech.** On a turn with an image, Hermes stores the injected `<memory-context>` block in the
+  message itself; the nightly extraction now drops that block, so facts recalled into a turn (received facts
+  included) are never taken for something the person said.
+
 ## 3.12.0 — 2026-12-10
 
 From a review of the week's changes (Fable, 2026-12-09) and the `expect` that holographic 0.43.0 put on ratings.
