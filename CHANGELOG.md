@@ -3,6 +3,14 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.13.1 — 2026-12-10
+
+- **The «обмен» reminder no longer wakes the agent every night.** With 40 facts waiting, each night woke the agent (a
+  paid model run) to say the same count. Now the night says it once, again only when a new fact joins the queue or a
+  week after the last time, and the next night if no agent turn answered the night that said it. The pass keeps
+  one-way keys of the waiting facts in its seen-state for this (no address, no fingerprint). A pass without its state
+  (a dry run) reports every time, as before.
+
 ## 3.13.0 — 2026-12-10
 
 For the fact bridge of holographic 0.49.0 with holographic-memory (the memory of Claude Code and Codex on a PC).

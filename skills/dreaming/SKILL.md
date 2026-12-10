@@ -1,7 +1,7 @@
 ---
 name: dreaming
 description: "Memory dreaming: nightly consolidation, questions, rejects, and the human's answers to its questions."
-version: 3.13.0
+version: 3.13.1
 author: "Anton Vaskov (itpartypattaya), https://t.me/passone"
 license: MIT
 compatibility: Hermes Agent >= 0.21 (checked against 0.23.0)
@@ -103,7 +103,7 @@ in each of them (`references/scoring.md`, "Every language").
 | `alerts` (`messages_unavailable`) | the chats could not be read tonight (busy or locked), so nothing was corroborated and no relevance question asked: one line, nothing to do — the next pass tries again |
 | `alerts` (`judge_degraded`) | the optional cloud judge could not judge enough pairs for several nights, so the rules decided alone: one line with its reason (keys, network, limits); change no config yourself |
 | `stats.judge` | the cloud judge's counts (`mode`, `vetoes`, `decisions_changed`): not in the report, unless `effective` is `degraded` — then one line. Never retell the pairs, never send anything to a judge yourself; in `veto` a vetoed mention is simply not in `mentions` / `evidence` |
-| `bridge` | facts that wait for the owner's approval to go to the owner's PC (holographic's fact bridge), counts per pair: one line at night inviting the owner to say «обмен» in the DM with you; never a text, no `fact_bridge` call at night (step 7f) |
+| `bridge` | facts that wait for the owner's approval to go to the owner's PC (holographic's fact bridge), counts per pair: one line at night inviting the owner to say «обмен» in the DM with you (present only on a night that has news: new facts waiting, or a week since the last reminder); never a text, no `fact_bridge` call at night (step 7f) |
 | `alerts` (`bridge_unavailable`) | a pair sends from here but its waiting facts could not be counted (its `code`; `pairs` names them when only some failed): one line, nothing to do — the next pass tries again |
 | `dream_error` | reply `⚠️ Nightly dream failed: <reason>` and stop |
 

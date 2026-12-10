@@ -6567,6 +6567,7 @@ def judge_score(labels_path):
 
 # -- the fact bridge: facts waiting for the owner's approval to go to the owner's PC (holographic, bridge phase F5) ----
 BRIDGE_TIMEOUT_SEC = 120
+BRIDGE_REMIND_DAYS = 7  # facts still waiting are announced again after a week (3.13.1)
 BRIDGE_CODES = frozenset({"bad_request", "internal_error", "store_too_new", "not_a_source", "no_plugin", "no_answer",
                           "timeout"})
 
@@ -6621,13 +6622,38 @@ def bridge_waiting(home=None):
             continue
         waiting = pair.get("pending")
         if isinstance(waiting, int) and not isinstance(waiting, bool) and waiting > 0:
-            batches = pair.get("batches")
-            section.append({"pair": pair["pair"], "waiting": waiting,
-                            "batches": len(batches) if isinstance(batches, list) else 0})
+            batches = pair.get("batches") if isinstance(pair.get("batches"), list) else []
+            # each waiting revision as a one-way key (pair, address, fingerprint): the reminder below tells new facts
+            # from ones already announced without keeping an address or a fingerprint (T-APR-09)
+            keys = [hashlib.sha256("\0".join((pair["pair"], str(it[1]), str(it[2]))).encode("utf-8")).hexdigest()[:20]
+                    for b in batches if isinstance(b, dict) and isinstance(b.get("items"), list)
+                    for it in b["items"] if isinstance(it, list) and len(it) >= 3]
+            section.append({"pair": pair["pair"], "waiting": waiting, "batches": len(batches), "_keys": keys})
     if failed:
         _, alert = unavailable(failed[0][1])
         return section, {**alert, "pairs": [name for name, _ in failed]}
     return section, None
+
+
+def bridge_reminder(section, seen, now):
+    """The bridge section this pass reports, and the keys it marks as announced (3.13.1). Facts waiting for the
+    owner's approval are announced once; again only when a new one joins the queue or BRIDGE_REMIND_DAYS after the
+    last announcement — the night before 3.13.1 woke the agent every night to say the same count. *seen* None (no
+    state kept: a dry run, a pass by hand): every pass reports, as before. The marks go into this pass's `_pending`:
+    a night no agent turn answered reopens them, and the next night says it again (`_revert_unacked`)."""
+    keys = {k for p in section for k in p.pop("_keys", [])}
+    if seen is None or not section:
+        return section, []
+    bucket = seen.setdefault("bridge", {})
+    for k in [k for k in bucket if k not in keys]:  # answered, forgotten or changed: no longer waiting
+        del bucket[k]
+    last = max((_parse_iso(bucket[k]) for k in keys if k in bucket and _parse_iso(bucket[k])), default=None)
+    if all(k in bucket for k in keys) and last and now - last < timedelta(days=BRIDGE_REMIND_DAYS):
+        return [], []
+    stamp = now.isoformat(timespec="seconds")
+    for k in keys:
+        bucket[k] = stamp
+    return section, sorted(keys)
 
 
 @_message_pass
@@ -6698,6 +6724,8 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
     loss_alerts = check_memory_loss(mem_md, snapshot_state_path, memory_text)
     said = {json.dumps(a, sort_keys=True, ensure_ascii=False) for a in loss_alerts}
     loss_alerts += [a for a in carried_alerts if json.dumps(a, sort_keys=True, ensure_ascii=False) not in said]
+    bridge, bridge_alert = bridge_waiting()
+    bridge, bridge_marked = bridge_reminder(bridge, seen if seen_state_path else None, now)
     if seen_state_path:
         # What this pass is about to show, keyed for `_revert_unacked` tomorrow.
         fp = _fact_fingerprint
@@ -6715,7 +6743,9 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
                      "confirm": [_feedback_key(i) for i in confirm],
                      "confirm_ask": [_feedback_key(i) for i in confirm_ask],
                      # The pairs put to the human tonight (3.4.0); the answer must name their numbers.
-                     **({"duplicate_pairs": dups.pending} if dups.pending else {})},
+                     **({"duplicate_pairs": dups.pending} if dups.pending else {}),
+                     # The bridge announced tonight (3.13.1): unanswered, it is announced again tomorrow.
+                     **({"bridge": bridge_marked} if bridge_marked else {})},
             "asked": [d["key"] for d in md_dec if d.get("key")],
             **({"loss_alerts": loss_alerts} if loss_alerts else {}),
         }
@@ -6751,7 +6781,6 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
         alerts.append(judge_alert)
     if dups.alert:
         alerts.append(dups.alert)
-    bridge, bridge_alert = bridge_waiting()
     if bridge_alert:
         alerts.append(bridge_alert)
     store_note = fact_store_note()
