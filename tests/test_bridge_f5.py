@@ -210,6 +210,18 @@ class BridgeWord(unittest.TestCase):
         for word in ("«мост»", "«обмен»"):
             self.assertIn(word, dm[:200], "the DM opens a batch on either word")
 
+    def test_in_the_dm_the_agent_keeps_technical_facts_back_before_asking_once(self):
+        """The owner's words (10.12.2026, pilot): «ты должна была автоматически отобрать важные и убрать технические»
+        — the agent sorts first (holographic 0.50.0 `exclude`), then asks one question about what is left."""
+        from test_dream import ROOT
+
+        text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        dm = text[text.index("In the owner's DM, when the owner asks"):text.index("On the owner's answer")]
+        self.assertIn("fact_bridge exclude", dm)
+        self.assertLess(dm.index("fact_bridge exclude"), dm.index("Ask ONE"), "sorted before the question")
+        for kind in ("servers", "cron", "configs", "duplicates"):
+            self.assertIn(kind, dm, "the technical kinds are named")
+
 
 # A multimodal turn of the owner's DM as Hermes stores it: the caption, the image marker, and the recall the provider
 # injected — here with a fact received from the owner's PC (holographic's bridge) — as a text part of the row itself

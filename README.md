@@ -396,7 +396,8 @@ leaves only after its owner approved that exact text. When the plugin's configur
 with nothing else still wakes the agent, and its report says in one line how many wait. It says so once: again only
 when a new fact joins the queue or a week after the last time (3.13.1), and the next night if no agent turn answered
 the night that said it; the pass keeps one-way keys of the waiting facts for this, no address. The facts themselves are
-shown only in the owner's DM with the agent, when the owner asks («мост», "bridge"; the older «обмен» works too): the plugin's `fact_bridge`
+shown only in the owner's DM with the agent, when the owner asks («мост», "bridge"; the older «обмен» works too); the
+agent first keeps back the technical and unimportant ones itself and asks once about the rest (3.14.0): the plugin's `fact_bridge`
 tool loads the texts at that moment and records the owner's answer (SKILL step 7f). The night's report never carries
 them, since it may be delivered to a group or a topic. Without such a pair the step says nothing and starts no
 process; `"bridge": {"enabled": false}` in `dreaming.json` turns it off, `plugin_dir` / `python` point elsewhere.

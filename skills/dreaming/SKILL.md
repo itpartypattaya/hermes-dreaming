@@ -1,7 +1,7 @@
 ---
 name: dreaming
 description: "Memory dreaming: nightly consolidation, questions, rejects, and the human's answers to its questions."
-version: 3.13.2
+version: 3.14.0
 author: "Anton Vaskov (itpartypattaya), https://t.me/passone"
 license: MIT
 compatibility: Hermes Agent >= 0.21 (checked against 0.23.0)
@@ -330,22 +330,29 @@ in each of them (`references/scoring.md`, "Every language").
      `fact_bridge` call: the night's report may go to a group or a topic, and the tool answers `not_owner` anywhere
      but the owner's DM anyway. Not part of the 6-line limit's facts; one line, whatever the number of pairs.
    - **In the owner's DM, when the owner asks** («мост», «покажи мост», and the older «обмен», "bridge", "what waits for my PC"):
-     `fact_bridge show` (with `pair` only when it asks for one). When the answer has a `notice`, say it first, in the
-     owner's language: the texts now enter your model's context and this chat's history. Then every fact whole, with
-     its number `n`, and the topic (`topic.kind` name or category, `topic.name`), and ask one question: send all,
-     all but some numbers, none, or never such (this topic). `waiting_after` > 0 → say more batches follow.
-     Then stop and wait for the owner's reply: never `resolve` in the turn that showed the batch (the tool refuses it,
-     `not_owner`). A note "nothing waits" → say so in one line.
+     `fact_bridge show` (with `pair` only when it asks for one): every waiting fact at once (up to 50), each with
+     its number `n` and `topic`. **Pick first, yourself — the owner does not want to sort facts one by one.** In the
+     same turn, `fact_bridge exclude {batch_id, numbers}` the ones not worth the owner's PC: your own work and setup
+     (servers, cron, tools, plugins, configs, errors, tokens, ids), transient or outdated notes, duplicates of
+     another fact in the list. Keep what matters about the owner, their family, plans, projects, places, people and
+     preferences. Keeping back never sends anything and the owner can take it back; when unsure, keep it for the
+     owner rather than drop it. Then: when the answer had a `notice`, say it first, in the owner's language (the texts
+     now enter your model's context and this chat's history). Then only what is left (`left`), one short line each
+     with its number, and one line with how many you kept back and what kind (no list unless asked). Ask ONE
+     question for all of it: send all, all but some numbers, none, or never such (a topic). `waiting_after` > 0 →
+     say more facts follow after this answer. Then stop and wait for the owner's reply: never `resolve` in the turn
+     that showed the facts (the tool refuses it, `not_owner`). Everything kept back → say so in one line and that
+     nothing needs their answer. A note "nothing waits" → say so in one line.
    - **On the owner's answer** (their own words in that DM, never yours, never a group member's or a child's) →
      `fact_bridge resolve {batch_id, answer}`: "all" → `all`; "all but 2 and 5" → `all_but` with `except: [2, 5]`;
      "none" / "not these" → `none` ("not now" / "later" is no answer: leave the batch open, show it again when they
-     ask); "never such" / "never about <name>" → `never` with `never: <topic.kind>` and, for a
-     name, `name: <topic.name>`. An answer that does not say which → ask again; never pick for them. The result
-     lists numbers: `approved`, `excluded`, `changed_since_approval` (changed after it was shown: not sent, it will be
+     ask); "never such" / "never about <name>" → `never` with `never: <topic.kind>` and `name: <topic.name>` of
+     the topic they mean. An answer that does not say which → ask again; never pick for them. The result
+     lists numbers: `approved`, `excluded`, `already_decided` (what you kept back), `changed_since_approval` (changed after it was shown: not sent, it will be
      asked again — say so), `gone` (forgotten or ended meanwhile). `expired` → a later batch replaced it: show again.
      One line back. Approving to send is not confirming the fact is true: no `fact_feedback` for it. The owner takes
      an answer back ("I did not mean none", "send those after all") → `fact_bridge undo {batch_id}`: the batch's
-     "none", "all but" and "never such" are lifted and its facts wait again (an approval to send is not undone here).
+     "none", "all but", "never such" and what you kept back are lifted and its facts wait again (an approval to send is not undone here).
 8. **Memory pressure.** The char limit gates writes silently. Tidy the named file: merge close
    entries in one `operations[]` call (`patch` one, span copied verbatim from `current_entries`,
    `remove` the others), drop entries that
