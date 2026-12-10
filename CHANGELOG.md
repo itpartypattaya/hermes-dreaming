@@ -3,6 +3,14 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.14.0 — 2026-12-10
+
+- **In the DM the agent picks first** (with holographic 0.50.0, `docs/bridge.md` revision 4). When the owner says
+  «мост», the agent gets every waiting fact at once, keeps back on its own the technical and unimportant ones (its
+  own work and setup, transient or outdated notes, duplicates) with `fact_bridge exclude`, and asks one question about
+  what is left. In the pilot the owner was shown 40 facts in seven batches, technical ones included. The agent may keep
+  a fact back, never send one: sending still needs the owner's own later message.
+
 ## 3.13.2 — 2026-12-10
 
 - **The owner's word is «мост».** The night's line now invites the owner to say «мост» in the DM (the bridge is called
