@@ -27,6 +27,7 @@ in each of them (`references/scoring.md`, "Every language").
 - A cron job handed you `task: extract candidate facts…` with `messages` — the extraction run.
 - The human answers a dream question: "outdated", "wrong", "forget it", "still true", "don't ask again" — or
   "yes D-17" / "D-17 are different" to a "merge?" question (step 7e).
+- The owner asks in the DM what may go to their PC («обмен», "bridge"), or answers a batch of it (step 7f).
 - The human asks what tonight's dream would propose, why a fact scored the way it did, or what
   is muted.
 - `memory_pressure` arrived, or a `memory` write was refused for the char limit.
@@ -102,6 +103,8 @@ in each of them (`references/scoring.md`, "Every language").
 | `alerts` (`messages_unavailable`) | the chats could not be read tonight (busy or locked), so nothing was corroborated and no relevance question asked: one line, nothing to do — the next pass tries again |
 | `alerts` (`judge_degraded`) | the optional cloud judge could not judge enough pairs for several nights, so the rules decided alone: one line with its reason (keys, network, limits); change no config yourself |
 | `stats.judge` | the cloud judge's counts (`mode`, `vetoes`, `decisions_changed`): not in the report, unless `effective` is `degraded` — then one line. Never retell the pairs, never send anything to a judge yourself; in `veto` a vetoed mention is simply not in `mentions` / `evidence` |
+| `bridge` | facts that wait for the owner's approval to go to the owner's PC (holographic's fact bridge), counts per pair: one line at night inviting the owner to say «обмен» in the DM with you; never a text, no `fact_bridge` call at night (step 7f) |
+| `alerts` (`bridge_unavailable`) | a pair sends from here but its waiting facts could not be counted (its `code`): one line, nothing to do — the next pass tries again |
 | `dream_error` | reply `⚠️ Nightly dream failed: <reason>` and stop |
 
 ## Procedure
@@ -317,6 +320,28 @@ in each of them (`references/scoring.md`, "Every language").
      keep only while the keep remains at its merge-time version. After change or end of the keep, the copy text
      is a past claim (`past_version`); after correct, ordinary add may accept it again. Never re-add the copy
      merely to undo a merge or resurrect an old claim; extraction skips the merged copy text even after correct.
+7f. **`bridge` — «обмен»: what may go to the owner's PC.** holographic's fact bridge passes facts between this store and
+   the memory of the owner's computer, and a fact leaves only after its owner approved that exact text. Each item of
+   `bridge` is a pair (`pair`) with `waiting` facts in `batches` (at most 10 facts of one topic each). The section is
+   there only when the plugin's configuration says the pair sends from here; without it say nothing of the bridge.
+   - **At night: only say it.** One report line in the owner's language, e.g. «Обмен с ПК: 14 фактов ждут твоего
+     решения — напиши мне в личку «обмен», покажу первую партию» / "Bridge to your PC: 14 facts wait for your decision
+     — say «bridge» to me in our DM and I will show the first batch". No texts, no guesses about them, no
+     `fact_bridge` call: the night's report may go to a group or a topic, and the tool answers `not_owner` anywhere
+     but the owner's DM anyway. Not part of the 6-line limit's facts; one line, whatever the number of pairs.
+   - **In the owner's DM, when the owner asks** («обмен», «покажи обмен», "bridge", "what waits for my PC"):
+     `fact_bridge show` (with `pair` only when it asks for one). When the answer has a `notice`, say it first, in the
+     owner's language: the texts now enter your model's context and this chat's history. Then every fact whole, with
+     its number `n`, and the topic (`topic.kind` name or category, `topic.name`), and ask one question: send all,
+     all but some numbers, none, or never such (this topic). `waiting_after` > 0 → say more batches follow.
+     A note "nothing waits" → say so in one line.
+   - **On the owner's answer** (their own words in that DM, never yours, never a group member's or a child's) →
+     `fact_bridge resolve {batch_id, answer}`: "all" → `all`; "all but 2 and 5" → `all_but` with `except: [2, 5]`;
+     "none" / "not these" → `none`; "never such" / "never about <name>" → `never` with `never: <topic.kind>` and, for a
+     name, `name: <topic.name>`. An answer that does not say which → ask again; never pick for them. The result
+     lists numbers: `approved`, `excluded`, `changed_since_approval` (changed after it was shown: not sent, it will be
+     asked again — say so), `gone` (forgotten or ended meanwhile). `expired` → a later batch replaced it: show again.
+     One line back. Approving to send is not confirming the fact is true: no `fact_feedback` for it.
 8. **Memory pressure.** The char limit gates writes silently. Tidy the named file: merge close
    entries in one `operations[]` call (`patch` one, span copied verbatim from `current_entries`,
    `remove` the others), drop entries that
