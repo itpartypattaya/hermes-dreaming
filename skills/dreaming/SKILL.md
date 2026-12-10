@@ -104,7 +104,7 @@ in each of them (`references/scoring.md`, "Every language").
 | `alerts` (`judge_degraded`) | the optional cloud judge could not judge enough pairs for several nights, so the rules decided alone: one line with its reason (keys, network, limits); change no config yourself |
 | `stats.judge` | the cloud judge's counts (`mode`, `vetoes`, `decisions_changed`): not in the report, unless `effective` is `degraded` — then one line. Never retell the pairs, never send anything to a judge yourself; in `veto` a vetoed mention is simply not in `mentions` / `evidence` |
 | `bridge` | facts that wait for the owner's approval to go to the owner's PC (holographic's fact bridge), counts per pair: one line at night inviting the owner to say «обмен» in the DM with you; never a text, no `fact_bridge` call at night (step 7f) |
-| `alerts` (`bridge_unavailable`) | a pair sends from here but its waiting facts could not be counted (its `code`): one line, nothing to do — the next pass tries again |
+| `alerts` (`bridge_unavailable`) | a pair sends from here but its waiting facts could not be counted (its `code`; `pairs` names them when only some failed): one line, nothing to do — the next pass tries again |
 | `dream_error` | reply `⚠️ Nightly dream failed: <reason>` and stop |
 
 ## Procedure
@@ -334,14 +334,18 @@ in each of them (`references/scoring.md`, "Every language").
      owner's language: the texts now enter your model's context and this chat's history. Then every fact whole, with
      its number `n`, and the topic (`topic.kind` name or category, `topic.name`), and ask one question: send all,
      all but some numbers, none, or never such (this topic). `waiting_after` > 0 → say more batches follow.
-     A note "nothing waits" → say so in one line.
+     Then stop and wait for the owner's reply: never `resolve` in the turn that showed the batch (the tool refuses it,
+     `not_owner`). A note "nothing waits" → say so in one line.
    - **On the owner's answer** (their own words in that DM, never yours, never a group member's or a child's) →
      `fact_bridge resolve {batch_id, answer}`: "all" → `all`; "all but 2 and 5" → `all_but` with `except: [2, 5]`;
-     "none" / "not these" → `none`; "never such" / "never about <name>" → `never` with `never: <topic.kind>` and, for a
+     "none" / "not these" → `none` ("not now" / "later" is no answer: leave the batch open, show it again when they
+     ask); "never such" / "never about <name>" → `never` with `never: <topic.kind>` and, for a
      name, `name: <topic.name>`. An answer that does not say which → ask again; never pick for them. The result
      lists numbers: `approved`, `excluded`, `changed_since_approval` (changed after it was shown: not sent, it will be
      asked again — say so), `gone` (forgotten or ended meanwhile). `expired` → a later batch replaced it: show again.
-     One line back. Approving to send is not confirming the fact is true: no `fact_feedback` for it.
+     One line back. Approving to send is not confirming the fact is true: no `fact_feedback` for it. The owner takes
+     an answer back ("I did not mean none", "send those after all") → `fact_bridge undo {batch_id}`: the batch's
+     "none", "all but" and "never such" are lifted and its facts wait again (an approval to send is not undone here).
 8. **Memory pressure.** The char limit gates writes silently. Tidy the named file: merge close
    entries in one `operations[]` call (`patch` one, span copied verbatim from `current_entries`,
    `remove` the others), drop entries that

@@ -1351,6 +1351,11 @@ HARNESS_INSERTS = (
 )
 
 
+# The fenced recall Hermes adds to a turn (agent/memory_context.build_memory_context_block); an unclosed one runs to
+# the end of the text (a row cut by compaction).
+MEMORY_CONTEXT_RE = re.compile(r"<memory-context>.*?(?:</memory-context>|\Z)", re.DOTALL)
+
+
 def is_harness_envelope(text):
     """True for harness service inserts that are not human speech."""
     raw = text or ""
@@ -1879,6 +1884,12 @@ def load_messages(db, days):
         source, chat_type, chat_id, thread_id, user_id, session_row = row[6:12]
         if not sess_cols and str(sid or "").startswith("cron_"):
             source = "cron"
+        # A multimodal turn (a photo with a caption) keeps the recall the memory provider injected as a text part of
+        # the row itself (core: turn_context._append_multimodal_context, #71998): memory, not speech. With
+        # holographic's fact bridge it holds the owner's received facts, which would go to the shared store through
+        # extraction (review of F4); recall corroborating its own facts is wrong in any case.
+        if content and "<memory-context>" in content:  # only then: other rows stay byte for byte as they were
+            content = MEMORY_CONTEXT_RE.sub(" ", content).strip()
         if not content or not (role == "user" or observed == 1):
             continue
         store = _message_store(source, chat_id, thread_id, user_id, scope) if promote else None
@@ -6600,19 +6611,22 @@ def bridge_waiting(home=None):
     if isinstance(answer.get("error"), dict) or not isinstance(answer.get("pairs"), list):
         code = (answer.get("error") or {}).get("code") if isinstance(answer.get("error"), dict) else None
         return unavailable(code if code in BRIDGE_CODES else "no_answer")
-    section = []
+    section, failed = [], []
     for pair in answer["pairs"]:
         if not isinstance(pair, dict) or not isinstance(pair.get("pair"), str):
             continue
-        if isinstance(pair.get("error"), dict):
+        if isinstance(pair.get("error"), dict):  # one pair the plugin could not count: its alert, the others go on
             code = pair["error"].get("code")
-            section.append({"pair": pair["pair"], "error": code if code in BRIDGE_CODES else "no_answer"})
+            failed.append((pair["pair"], code if code in BRIDGE_CODES else "no_answer"))
             continue
         waiting = pair.get("pending")
         if isinstance(waiting, int) and not isinstance(waiting, bool) and waiting > 0:
             batches = pair.get("batches")
             section.append({"pair": pair["pair"], "waiting": waiting,
                             "batches": len(batches) if isinstance(batches, list) else 0})
+    if failed:
+        _, alert = unavailable(failed[0][1])
+        return section, {**alert, "pairs": [name for name, _ in failed]}
     return section, None
 
 
