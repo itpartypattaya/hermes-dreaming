@@ -11,9 +11,11 @@ Run:  python -m unittest discover -s tests
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from test_dream import DreamFixture, dream, precheck  # noqa: E402
@@ -78,6 +80,66 @@ class BridgeNight(DreamFixture):
         self.assertIsNotNone(precheck.compact_payload(result, actionable_keys=("promotions",)))
         nothing = dict(result, stats=dict(result["stats"], bridge_waiting=0), bridge=[])
         self.assertIsNone(precheck.compact_payload(nothing))
+
+    # -- reminders: once, then again only for new facts or after a week ---------------------------------------------
+    #
+    # The owner's words (10.12.2026): forty facts wait, and the dream woke the agent every night to say "forty wait" —
+    # a paid model run for one line. Say it once; say it again when new facts join the queue, or after a week; and if
+    # the night that said it was never answered by an agent turn, say it again the next night.
+
+    def night(self, day, pending, seen, ack=True):
+        """One pass on day *day* after the first (the plugin queues *pending* facts) and, with *ack*, the agent turn a
+        real night leaves in state.db at that moment."""
+        self.plugin_prints(candidates_answer(pending))
+        moment = self.t0 + timedelta(days=day)
+        with mock.patch.object(dream, "_now", lambda: moment):
+            result = self.run_dream(seen_state=str(seen), ack=False)
+        if ack:
+            sid = f"cron_dreamjob_{result['generated_at']}"
+            con = sqlite3.connect(self.home / "state.db")
+            con.execute("insert or ignore into sessions (id, source, chat_type, chat_id) values (?,?,?,?)",
+                        (sid, "cron", None, None))
+            prompt = 'skill text… {"note":"…","generated_at":"' + result["generated_at"] + '","stats":{}}'
+            for role, text, after in (("user", prompt, 0), ("assistant", "Forty facts wait: say «обмен».", 30)):
+                con.execute("insert into messages (session_id, role, content, timestamp) values (?,?,?,?)",
+                            (sid, role, text, moment.timestamp() + after))
+            con.commit()
+            con.close()
+        return result
+
+    def reminded(self, result):
+        payload = precheck.compact_payload(result)
+        said = bool(payload and payload.get("bridge"))
+        self.assertEqual(said, "bridge_waiting" in result["stats"], "the count and the section go together")
+        return said
+
+    def test_the_dream_reminds_once_then_only_for_new_facts_or_after_a_week(self):
+        self.config(SENDING)
+        self.t0 = datetime.now(timezone.utc).replace(microsecond=0)
+        seen = self.home / "cache" / "seen.json"
+        seen.parent.mkdir()
+        self.assertTrue(self.reminded(self.night(0, 3, seen)), "the first night says it")
+        quiet = self.night(1, 3, seen)
+        self.assertFalse(self.reminded(quiet), "the same facts the next night: nothing to say")
+        self.assertIsNone(precheck.compact_payload(quiet), "and nothing wakes the agent")
+        second = self.night(2, 4, seen)
+        self.assertTrue(self.reminded(second), "a new fact joined the queue")
+        self.assertEqual(second["bridge"], [{"pair": PAIR, "waiting": 4, "batches": 1}])
+        self.assertFalse(self.reminded(self.night(8, 4, seen)), "six days after the last reminder: still quiet")
+        self.assertTrue(self.reminded(self.night(9, 4, seen)), "a week after the last reminder: said again")
+        self.assertFalse(self.reminded(self.night(10, 2, seen)), "fewer facts (some answered): nothing new to say")
+        kept = seen.read_text(encoding="utf-8")
+        self.assertNotIn(BASE, kept, "the dream keeps no address of a waiting fact")
+        self.assertNotIn(f"{1:064x}", kept, "nor its fingerprint")
+
+    def test_a_reminder_no_agent_turn_answered_is_given_again_the_next_night(self):
+        self.config(SENDING)
+        self.t0 = datetime.now(timezone.utc).replace(microsecond=0)
+        seen = self.home / "cache" / "seen.json"
+        seen.parent.mkdir()
+        self.assertTrue(self.reminded(self.night(0, 3, seen, ack=False)))
+        self.assertTrue(self.reminded(self.night(1, 3, seen)), "the agent never answered: said again")
+        self.assertFalse(self.reminded(self.night(2, 3, seen)), "answered this time: quiet")
 
     # -- T-APR-09 (the dream's half): the queue holds no text --------------------------------------------------------
 

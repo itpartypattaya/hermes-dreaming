@@ -393,7 +393,9 @@ leaves only after its owner approved that exact text. When the plugin's configur
 (`bridge_received.<pair>.send_from` in `config.yaml`), each pass asks the plugin how many facts wait
 (`python -m bridge_endpoint candidates` in `$HERMES_HOME/plugins/holographic`, no stdin) and keeps **counts only**
 (`bridge` in the JSON, `stats.bridge_waiting`): no text, no address. Waiting facts are work on their own, so a night
-with nothing else still wakes the agent, and its report says in one line how many wait. The facts themselves are
+with nothing else still wakes the agent, and its report says in one line how many wait. It says so once: again only
+when a new fact joins the queue or a week after the last time (3.13.1), and the next night if no agent turn answered
+the night that said it; the pass keeps one-way keys of the waiting facts for this, no address. The facts themselves are
 shown only in the owner's DM with the agent, when the owner asks («обмен», "bridge"): the plugin's `fact_bridge`
 tool loads the texts at that moment and records the owner's answer (SKILL step 7f). The night's report never carries
 them, since it may be delivered to a group or a topic. Without such a pair the step says nothing and starts no
