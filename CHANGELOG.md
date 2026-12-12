@@ -3,6 +3,15 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.14.1 — 2026-12-13
+
+- **The bridge step starts only for a pair that really sends from here** (review of #66). It looked for the word
+  `send_from` anywhere in Hermes' `config.yaml`, so a commented-out `# send_from: [profile]`, an empty list or another
+  plugin's key started it, and with a holographic plugin that has no `bridge_endpoint.py` every night raised a false
+  `bridge_unavailable` (`no_plugin`) alert and woke the agent. It now reads
+  `plugins.hermes-memory-store.bridge_received.<pair>.send_from` as the plugin does (through PyYAML when present,
+  else the skill's own block scanner; when the scanner cannot read the block, the old check stays).
+
 ## 3.14.0 — 2026-12-10
 
 - **In the DM the agent picks first** (with holographic 0.50.0, `docs/bridge.md` revision 4). When the owner says
