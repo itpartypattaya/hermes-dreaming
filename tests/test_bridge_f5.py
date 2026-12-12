@@ -173,6 +173,47 @@ class BridgeNight(DreamFixture):
                 self.assertNotIn("bridge_waiting", result["stats"])
                 self.assertFalse([a for a in result["alerts"] if a["kind"] == "bridge_unavailable"])
 
+    # A receiving-only install that merely mentions `send_from` — a pair's line commented out, a hint in a comment,
+    # an explicitly empty list, another plugin's key of that name — has no pair that sends from here. Through 3.14.0
+    # the step looked for the word in the file's text, started, and on a plugin without bridge_endpoint.py raised
+    # `bridge_unavailable/no_plugin` every night, which woke the agent on quiet nights (Codex on PR #66).
+    MENTIONS = {
+        "a pair's send_from commented out": RECEIVING + "        # send_from: [profile]   # on: facts go to the PC\n",
+        "a hint in a comment": "# fact bridge: add send_from: [profile] to a pair to send facts to the PC\n" + RECEIVING,
+        "an empty send_from": RECEIVING + "        send_from: []\n",
+        "another plugin's key": RECEIVING + "  mail-relay:\n    send_from: [inbox]\n",
+    }
+
+    def test_a_send_from_that_only_appears_in_the_text_starts_nothing_and_raises_no_alert(self):
+        for name, text in self.MENTIONS.items():
+            for no_yaml in (False, True):
+                with self.subTest(config=name, no_yaml=no_yaml):
+                    self.config(text)  # the plugin directory has no bridge_endpoint.py
+                    with mock.patch.dict(sys.modules, {"yaml": None} if no_yaml else {}), \
+                            mock.patch.object(dream.subprocess, "run", side_effect=AssertionError("plugin started")):
+                        result = self.run_dream()
+                    self.assertEqual([a for a in result["alerts"] if a["kind"] == "bridge_unavailable"], [])
+                    self.assertNotIn("bridge", result)
+                    self.assertNotIn("bridge_waiting", result["stats"])
+
+    def test_a_pair_that_really_sends_starts_the_step_in_every_form_the_plugin_reads(self):
+        pair = "        owner_platform: telegram\n        owner_user_id: '111'\n"
+        forms = {
+            "a flow list": SENDING,
+            "a block list": RECEIVING + "        send_from:\n          - profile\n",
+            "a bare string": RECEIVING + "        send_from: profile\n",
+            "the second pair sends": RECEIVING + "        # send_from: [profile]\n      laptop:\n" + pair
+                                     + "        send_from: [profile]\n",
+        }
+        for name, text in forms.items():
+            for no_yaml in (False, True):
+                with self.subTest(config=name, no_yaml=no_yaml):
+                    self.config(text)
+                    self.plugin_prints(candidates_answer(2))
+                    with mock.patch.dict(sys.modules, {"yaml": None} if no_yaml else {}):
+                        result = self.run_dream()
+                    self.assertEqual(result.get("bridge"), [{"pair": PAIR, "waiting": 2, "batches": 1}])
+
     def test_a_pair_whose_plugin_cannot_answer_is_one_alert_with_a_code(self):
         self.config(SENDING)
         result = self.run_dream()  # no bridge_endpoint.py in the plugin directory

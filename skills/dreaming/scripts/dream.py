@@ -6572,6 +6572,30 @@ BRIDGE_CODES = frozenset({"bad_request", "internal_error", "store_too_new", "not
                           "timeout"})
 
 
+def _bridge_sends(home=None):
+    """Does a pair of the fact bridge send from this profile: a non-empty `send_from` of a pair under
+    `plugins.hermes-memory-store.bridge_received` of config.yaml, where holographic reads its pairs
+    (`received.pairs_from`, which takes `send_from or []`)? Read like the other plugin settings: PyYAML, else the
+    scanner (`_scan_block`), which gives a block list (`send_from:` over `- profile`) as None — counted as sending.
+    A comment, an empty list or the word elsewhere in the file sends nothing: through 3.14.0 the word in the text was
+    enough, and a receiving-only install whose plugin had no bridge_endpoint.py got a `bridge_unavailable` alert, which
+    wakes the agent, every night (Codex on PR #66). A block the scanner cannot read for sure keeps that old test: the
+    step starts only if the word is there at all, and the plugin then answers for itself."""
+    data, parsed = _hermes_config_parsed(home)
+    if parsed:
+        plugins = data.get("plugins")
+        store = plugins.get("hermes-memory-store") if isinstance(plugins, dict) else None
+        pairs = store.get("bridge_received") if isinstance(store, dict) else None
+        return isinstance(pairs, dict) and any(isinstance(p, dict) and bool(p.get("send_from")) for p in pairs.values())
+    text = _hermes_config_text(home) or ""
+    path = _STORE + ("bridge_received",)
+    names = _scan_block(text, path)
+    pairs = None if names is None else [_scan_block(text, path + (name,)) for name in names]
+    if pairs is None or None in pairs:
+        return "send_from" in text
+    return any("send_from" in p and (p["send_from"] is None or bool(p["send_from"])) for p in pairs)
+
+
 def bridge_waiting(home=None):
     """(section, alert) of the fact bridge (holographic's docs/bridge.md 5.1): for each pair that sends from this
     profile (`bridge_received.<pair>.send_from` in config.yaml), how many facts of its store wait for the owner's
@@ -6584,7 +6608,7 @@ def bridge_waiting(home=None):
     if not isinstance(cfg, dict) or cfg.get("enabled") is False or fact_source() != "holographic":
         return [], None
     home = home or HOME
-    if cfg.get("enabled") is not True and "send_from" not in (_hermes_config_text(home) or ""):
+    if cfg.get("enabled") is not True and not _bridge_sends(home):
         return [], None  # no pair sends: no plugin process is started at all
     plugin = str(cfg.get("plugin_dir") or os.path.join(home, "plugins", "holographic"))
     python = str(cfg.get("python") or sys.executable)
