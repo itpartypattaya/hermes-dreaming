@@ -3,7 +3,7 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
-## Unreleased
+## 3.14.3 — 2026-12-14
 
 - **The loss guard no longer takes an offload to a skill or a note for a loss** (#73). The nightly pass works
   "skill first": details move out of MEMORY.md into a skill's references or into `notes/`, and memory keeps a
