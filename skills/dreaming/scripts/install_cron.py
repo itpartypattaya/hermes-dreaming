@@ -422,6 +422,15 @@ def home_environment(home):
             if exc.name != "hermes_constants":
                 raise
             core = None  # offline preview or an older core using the environment only
+        core_file = getattr(core, "__file__", None)
+        if core_file:
+            # A core found through the module map of an older `pip install -e .` (never refreshed by
+            # `hermes update`) imports, but the top-level modules added since — hermes_scope, imported
+            # lazily by set_hermes_home_override — do not (#71). Its own directory brings them; appended,
+            # so it only supplies names nothing earlier on the path provides.
+            core_dir = str(Path(core_file).parent)
+            if core_dir not in sys.path:
+                sys.path.append(core_dir)
         with contextlib.ExitStack() as stack:
             setter = getattr(core, "set_hermes_home_override", None)
             resetter = getattr(core, "reset_hermes_home_override", None)
