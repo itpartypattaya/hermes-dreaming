@@ -38,6 +38,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -4886,13 +4887,14 @@ def _snapshot_sigs(value):
     return out
 
 
-def _still_said(sig, changed, distinct=frozenset()):
+def _still_said(sig, changed, distinct=frozenset(), strict_dates=False):
     """Whether a lost entry's text still stands in the entries the night wrote or changed (of any durable file):
     most of its stems and all of its numbers and full dates, in one of them (a rewrite, a merge) or across the pieces
     cut out of it (a split: entries made mostly of its words). *distinct* are the lost entry's own features, the ones
     no other entry of the previous snapshot had: when there are any, most of them must be there too — a sibling the
     night touched holds the words the two shared, not what only the lost one said. An entry with nothing to compare
-    by counts as lost."""
+    by counts as lost. With *strict_dates* a full date of the lost entry must be said as a full date (a skill holds
+    2026, 11 and 3 in a hundred other places — Codex review of #73)."""
     kind, feats, nums, nums_kind, _, dates, _ = sig
     if not feats:
         return False
@@ -4900,7 +4902,7 @@ def _still_said(sig, changed, distinct=frozenset()):
     def holds(shared, cur_nums, cur_dates):
         if not nums <= cur_nums:
             return False
-        if dates and cur_dates and not dates <= cur_dates:  # both say a full date: the same one
+        if dates and (cur_dates or strict_dates) and not dates <= cur_dates:  # both say a full date: the same one
             return False
         return not distinct or len(distinct & shared) >= REWRITE_COVERAGE * len(distinct)
 
@@ -4980,9 +4982,84 @@ def check_probes(memory_text, previous_missing):
     return alerts, missing
 
 
-def check_memory_loss(mem_md, snapshot_path, memory_text=None):
+# #73: the nightly pass works "skill first" (cron-memory.md): details move out of memory into a skill's references
+# or a note, and memory keeps a one-line pointer. The text of such an entry is not "nowhere" — it stands in a file
+# under skills/ or notes/ — yet the guard asked the human about it every night (17 of 18 "lost" groups of a live
+# install were there). A lost entry that one such file still says, by the test a rewrite passes (most of its stems,
+# every number and full date, what only it said), is an offload: an info line in the diary, never an alert.
+# As on the memory side, only what was written since the previous pass can hold it: a skill nobody touched says what
+# it said before, whatever words it shares with a deleted entry ("Masha no longer goes to ballet…" — Fable review).
+# Bounded: Markdown and plain text, no hidden directory, the files changed last first, up to a budget.
+OFFLOAD_DIRS = ("skills", "notes")
+OFFLOAD_SUFFIXES = (".md", ".markdown", ".txt")
+OFFLOAD_FILE_MAX_BYTES = 256 * 1024
+OFFLOAD_BUDGET_BYTES = 4 * 1024 * 1024
+# A paragraph or a section is compared whole only up to this length: in a long enough text most of an entry's words
+# and its numbers turn up by chance. A longer section is compared paragraph by paragraph, a longer paragraph (a list
+# with no blank line) line by line; a longer line is not compared at all.
+OFFLOAD_CHUNK_CHARS = 2000
+# Slack for a file written in the same second as the snapshot it is compared with.
+OFFLOAD_MTIME_SLACK = 60
+_PARAGRAPH_SPLIT_RE = re.compile(r"\n[ \t]*\n")
+_SECTION_SPLIT_RE = re.compile(r"(?m)^(?=#{1,6}[ \t])")
+
+
+def _text_features(text):
+    """`_entry_features` without `wide` and `grams`: an entry judged by its short words or its trigrams says too
+    little to be told apart from a chance match in a long text, and the trigrams of every skill cost seconds a night."""
+    return {"stems": {_short_hash(s) for s in _stems(sig_tokens(text))},
+            "nums": _entry_numbers(text),
+            "nums_v1": {_short_hash(n.lstrip("0") or "0") for n in _NUMBER_RE.findall(_fold(text))},
+            "dates": _entry_dates(text), "chars": len(text)}
+
+
+def _offload_files(since):
+    """[(path relative to HERMES_HOME, [features of its paragraphs and sections])] of the text files under skills/
+    and notes/ changed since the timestamp *since*, the ones changed last first, within the budget. A section's
+    features are those of its paragraphs together: every paragraph is read once."""
+    found = []
+    for top in OFFLOAD_DIRS:
+        for root, dirs, files in os.walk(os.path.join(HOME, top)):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for name in files:
+                if name.startswith(".") or not name.lower().endswith(OFFLOAD_SUFFIXES):
+                    continue
+                path = os.path.join(root, name)
+                try:
+                    st = os.stat(path)
+                except OSError:
+                    continue
+                if stat.S_ISREG(st.st_mode) and st.st_mtime >= since and st.st_size <= OFFLOAD_FILE_MAX_BYTES:
+                    found.append((st.st_mtime, st.st_size, path))
+    out, budget = [], OFFLOAD_BUDGET_BYTES
+    for _, size, path in sorted(found, reverse=True):
+        if size > budget:
+            continue
+        budget -= size
+        try:
+            with open(path, encoding="utf-8-sig", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            continue
+        chunks = []
+        for section in _SECTION_SPLIT_RE.split(text):
+            pieces = []
+            for par in (p.strip() for p in _PARAGRAPH_SPLIT_RE.split(section)):
+                pieces += [par] if len(par) <= OFFLOAD_CHUNK_CHARS else [
+                    line for line in (x.strip() for x in par.splitlines()) if len(line) <= OFFLOAD_CHUNK_CHARS]
+            paragraphs = [_text_features(p) for p in pieces if p]
+            chunks += paragraphs
+            if len(paragraphs) > 1 and len(section) <= OFFLOAD_CHUNK_CHARS:
+                chunks.append({k: (sum(f[k] for f in paragraphs) if k == "chars"
+                                   else set().union(*(f[k] for f in paragraphs))) for k in paragraphs[0]})
+        out.append((_rel_home(path), chunks))
+    return out
+
+
+def check_memory_loss(mem_md, snapshot_path, memory_text=None, offloaded=None):
     """Compare durable files with the previous snapshot; write a new one.
-    Returns a list of alerts (possibly empty)."""
+    Returns a list of alerts (possibly empty). *offloaded*, a list, receives one info item per memory file whose lost
+    entries a skill or a note now holds (#73) — not work, nothing to ask."""
     if not snapshot_path:
         if SETTINGS.PROBES:  # without the snapshot a missing probe would alert every night
             print("[dream] warn: probes are checked only with a snapshot state (--snapshot-state)", file=sys.stderr)
@@ -5017,6 +5094,20 @@ def check_memory_loss(mem_md, snapshot_path, memory_text=None):
             if other != key and sig[0] == kind:
                 others |= sig[1]
         return feats - others
+
+    offload_files = None
+    since = _parse_iso(previous.get("_at"))
+
+    def offloaded_to(key, sig):
+        """The skill or note written since the previous pass that still says what the lost entry *key* said, or None.
+        Read on the first lost entry that can be looked for; none without the time of the previous pass."""
+        nonlocal offload_files
+        if sig[0] != "stems" or since is None:  # judged by its short words or trigrams: not looked for outside memory
+            return None
+        if offload_files is None:
+            offload_files = _offload_files(since.timestamp() - OFFLOAD_MTIME_SLACK)
+        own = distinct(key)
+        return next((rel for rel, feats in offload_files if _still_said(sig, feats, own, strict_dates=True)), None)
     for p in paths:
         name = _rel_home(p)
         prev_sizes, prev_heads = _snapshot_sizes(previous.get(name))
@@ -5045,13 +5136,18 @@ def check_memory_loss(mem_md, snapshot_path, memory_text=None):
             # a snapshot from before signatures cannot tell a rewrite: such an entry counts as lost, as it did
             lost = {k for k in moved if k not in entries_now
                     and (k not in prev_sigs or not _still_said(prev_sigs[k], changed, distinct(k)))}
+            moved_to = {k: to for k in sorted(lost) if k in prev_sigs
+                        for to in [offloaded_to(k, prev_sigs[k])] if to}
+            lost -= set(moved_to)
             # Entries the night split: their head kept in a shorter entry is not a truncation when the pieces cut from
             # them hold about as much text as there was. "Still said" alone is not enough: a head that repeats most
-            # of the words of the body it lost says them all.
-            split_chars = {prev_sigs[k][6]: _piece_chars(prev_sigs[k], changed)
+            # of the words of the body it lost says them all. An offloaded entry is all there, its pointer may keep
+            # its head.
+            split_chars = {prev_sigs[k][6]: (prev_sizes.get(k, 0) if k in moved_to
+                                             else _piece_chars(prev_sigs[k], changed))
                            for k in moved - lost if k in prev_sigs and prev_sigs[k][6]}
             unchecked = len([k for k in lost if k not in prev_sigs])
-            rewritten = len(moved) - len(lost)
+            rewritten = len(moved) - len(lost) - len(moved_to)
             frac = len(lost) / len(prev)
             prev_chars = prev_total
             lost_chars = sum(prev_sizes.get(k, 0) for k in lost)
@@ -5074,6 +5170,7 @@ def check_memory_loss(mem_md, snapshot_path, memory_text=None):
                                "lost_chars": lost_chars, "had_chars": prev_chars,
                                "rewritten": rewritten, "entries": named,
                                **({"unchecked": unchecked} if unchecked else {}),
+                               **({"offloaded": len(moved_to)} if moved_to else {}),
                                "message": f"{name}: {len(lost)} of {len(prev)} entries present at the "
                                           f"previous pass are gone and {gone} "
                                           f"({round(100 * frac)}% of entries, "
@@ -5083,20 +5180,45 @@ def check_memory_loss(mem_md, snapshot_path, memory_text=None):
                                           + (f" {rewritten} other "
                                              f"{'entry was' if rewritten == 1 else 'entries were'} rewritten or "
                                              f"merged and the text is still there — not a loss, nothing to ask."
-                                             if rewritten else "")})
+                                             if rewritten else "")
+                                          + (f" {len(moved_to)} other "
+                                             f"{'entry' if len(moved_to) == 1 else 'entries'} moved to a skill or "
+                                             f"a note — an offload, not a loss either."
+                                             if moved_to else "")})
             # An entry that kept its head but lost most of its body: a replace
             # that swallowed the rest of a multi-section entry.
+            heads_of = {sig[6]: k for k, sig in prev_sigs.items() if sig[6]}
             for key, was in prev_heads.items():
                 now_len = heads.get(key)
                 if not was or now_len is None or was < SHRINK_MIN_CHARS:
                     continue
                 floor = was * (1 - SETTINGS.MEMORY_LOSS_ALERT_FRACTION * 2)
                 if now_len < floor and split_chars.get(key, 0) < floor:
+                    # A pointer that kept the head and enough words to pass for a rewrite, or the whole key: the
+                    # entry is not lost, so it was never looked for — but the rest of it may be in a skill (Codex
+                    # review of #73). Counted with the offloads, after the share above.
+                    k = heads_of.get(key)
+                    to = offloaded_to(k, prev_sigs[k]) if k is not None and k not in moved_to else None
+                    if to:
+                        moved_to[k] = to
+                        continue
                     alerts.append({"kind": "entry_truncated", "file": name,
                                    "had_chars": was, "chars": now_len,
                                    "message": f"{name}: an entry shrank from {was} to {now_len} "
                                               f"characters while keeping its beginning — check that "
                                               f"a replace did not drop the rest of it."})
+            if moved_to and offloaded is not None:
+                n = len(moved_to)
+                shown = [prev_sigs[k][4] for k in sorted(moved_to, key=lambda k: -prev_sizes.get(k, 0))
+                         if prev_sigs[k][4]]
+                to = sorted(set(moved_to.values()))
+                offloaded.append({
+                    "kind": "memory_offloaded", "file": name, "count": n, "to": to, "entries": shown,
+                    "message": f"{name}: {n} {'entry' if n == 1 else 'entries'} left memory and "
+                               f"{'its' if n == 1 else 'their'} text is now in "
+                               + ", ".join(to[:5]) + (f" and {len(to) - 5} more files" if len(to) > 5 else "")
+                               + " — an offload, not a loss"
+                               + (": " + "; ".join(f"“{t}…”" for t in shown[:5]) if shown else "") + "."})
     try:
         _write_private(snapshot_path, json.dumps(
             {**current, "_at": _now().isoformat(timespec="seconds"),
@@ -6745,7 +6867,8 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
     # never reached the file and the same alert woke the agent every night (Codex review of 2.7.2).
     queue_alert = pending_alert(pending_writes, seen, now) if seen_state_path else None
     # Before the state is written: an alert of tonight rides in `_pending` until an agent turn answers it.
-    loss_alerts = check_memory_loss(mem_md, snapshot_state_path, memory_text)
+    offloaded = []  # #73: entries a skill or a note now holds — said in the diary, never carried, never work
+    loss_alerts = check_memory_loss(mem_md, snapshot_state_path, memory_text, offloaded=offloaded)
     said = {json.dumps(a, sort_keys=True, ensure_ascii=False) for a in loss_alerts}
     loss_alerts += [a for a in carried_alerts if json.dumps(a, sort_keys=True, ensure_ascii=False) not in said]
     bridge, bridge_alert = bridge_waiting()
@@ -6812,7 +6935,8 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
     diary = build_diary(window_days, len([f for f in facts if not _extra_fact(f)]), len(messages),
                         promotions, decays, themes, md_dec,
                         ephemeral_events, quarantined, len(suppressed), conflicts=published_conflicts,
-                        alerts=alerts, note=store_note, chat_stores=chat_stores, judge=judge_stats)
+                        alerts=alerts, note=store_note, chat_stores=chat_stores, judge=judge_stats,
+                        infos=[o["message"] for o in offloaded])
 
     memory_sources = load_durable_memory_sources(mem_md)
 
@@ -6906,6 +7030,8 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
     # Present only when there is something to say: a single shared store keeps the output it always had.
     if store_note:
         result["fact_store_note"] = store_note  # why the fact store cannot fill up; not work
+    if offloaded:
+        result["memory_offloaded"] = offloaded  # entries moved to a skill or a note (#73); not work
     if chat_stores:
         result["chat_stores"] = chat_stores  # per-chat databases: counts, which are promoted, which are missing
     extra_sources = extra_sources_report(facts, inputs.extra_unread)
@@ -7006,7 +7132,7 @@ def chat_stores_line(cs):
 
 def build_diary(window, nfacts, nmsgs, promotions, decays, themes, md_dec, ephemeral_events=None,
                 quarantined=None, suppressed=0, conflicts=None, alerts=None, note=None, chat_stores=None,
-                judge=None):
+                judge=None, infos=None):
     ephemeral_events = ephemeral_events or []
     quarantined = quarantined or []
     conflicts = conflicts or []
@@ -7014,6 +7140,8 @@ def build_diary(window, nfacts, nmsgs, promotions, decays, themes, md_dec, ephem
              f"Theme window: {window} d · facts: {nfacts} · messages (corroboration): {nmsgs}.", ""]
     for a in alerts or []:
         lines.append(f"⚠️ {a.get('message')}")
+    for i in infos or []:
+        lines.append(f"ℹ️ {i}")
     if note:
         lines.append(f"ℹ️ {note}.")
     if chat_stores and chat_stores.get("stores") is not None:
@@ -8216,6 +8344,8 @@ def dry_run_summary(result, source):
         lines.append(f"memory: {usage}")
     if result.get("fact_store_note"):
         lines.append(f"note: {result['fact_store_note']}")
+    for o in result.get("memory_offloaded") or []:
+        lines.append(f"offloaded: {o['message']}")
     if result.get("chat_stores"):
         lines.append(chat_stores_line(result["chat_stores"]))
 
