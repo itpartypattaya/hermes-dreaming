@@ -64,7 +64,9 @@ and the forget sweep beside it](docs/overview.png)
   writes silently, so otherwise nobody notices until facts stop being recorded.
 - **A loss guard.** If a large share of memory disappears overnight, or a long entry loses half of itself, the
   next report says so and names the entries that are gone. An entry the agent compressed, reworded, merged into
-  another one or split in two is not a loss: its words and numbers are still in the entries it wrote.
+  another one or split in two is not a loss: its words and numbers are still in the entries it wrote. Neither is
+  an entry moved out to a skill or a note under `skills/` or `notes/` (memory keeping a pointer): the diary
+  says where it went, and nobody is woken for it.
 - **Feedback to retrieval.** A fact you rejected keeps its trust in the fact store, so the
   provider's prefetch goes on offering it. Such facts are listed with a ready
   `fact_feedback(unhelpful)` call, so a rejection teaches retrieval too.

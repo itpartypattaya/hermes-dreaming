@@ -419,7 +419,14 @@ the dream.
   taken out before the check — it starts a state, not an event; a range «с 15.11 по 17.11» stays an event.
 - **alerts** — `memory_loss`: more than `memory_loss_alert_fraction` (25%) of
   the entries present at the previous pass are gone (snapshot in
-  `cache/dream-snapshot.json`). Wakes the agent; nothing is restored. The loss alerts (`memory_loss`,
+  `cache/dream-snapshot.json`). Wakes the agent; nothing is restored. An entry whose text a Markdown or text file
+  under `skills/` or `notes/`, written since the previous pass, now holds (the rewrite test: most of its stems, every
+  number, a full date said as a date, what only it said; in a paragraph, a section or a line of up to 2000 characters)
+  is an offload, not a loss (#73): it is left out of the share, named in a `memory_offloaded` info item and an ℹ️
+  diary line, and wakes nobody; so is a pointer that kept the entry's beginning (no `entry_truncated`). Not searched,
+  so still a loss: a file older than the previous pass, over 256 KB, other than `.md`/`.markdown`/`.txt` or not a
+  regular file, in a hidden or symlinked directory, or past the 4 MB budget (the files changed last are read first);
+  an entry judged by its short words or trigrams. The loss alerts (`memory_loss`,
   `entry_truncated`, `probe_missing`) are kept in the pass's `_pending` record and raised again after a night no
   agent turn answered. `probe_missing` (2.7.0): a phrase of
   `probes` is no longer in the memory files — by its text, or every word of it in one sentence of an entry in any form. One alert

@@ -3,6 +3,20 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## Unreleased
+
+- **The loss guard no longer takes an offload to a skill or a note for a loss** (#73). The nightly pass works
+  "skill first": details move out of MEMORY.md into a skill's references or into `notes/`, and memory keeps a
+  one-line pointer. The guard compared a lost entry only with what the night wrote in the memory files, so every
+  such offload came back as "their text is nowhere in memory" and woke the agent to ask the human — 12 alerts in 30
+  days on one install, 17 of 18 lost groups in fact sitting in skills or notes. A lost entry whose text a Markdown
+  or text file under `skills/` or `notes/` written since the previous pass still says, by the same test a rewrite
+  passes (in a paragraph, section or line of up to 2000 characters), is now an offload: left out of the loss share,
+  named in a `memory_offloaded` info item and an ℹ️ line of the diary, never an alert. A pointer that keeps the
+  entry's beginning is not taken for a truncation either. An entry whose text is nowhere is still a loss and still
+  asked about; a skill that only talks about the same people or topic, or one nobody touched since the last pass,
+  does not hold it.
+
 ## 3.14.2 — 2026-12-14
 
 - **The installers work with a core from a stale editable install** (#71). On a Hermes install made with
