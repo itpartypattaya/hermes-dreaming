@@ -3,6 +3,15 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.14.2 — 2026-12-14
+
+- **The installers work with a core from a stale editable install** (#71). On a Hermes install made with
+  `pip install -e .` at an older core, `hermes update` never refreshes the editable finder's module map:
+  `hermes_constants` still imported, but `hermes_scope` (core v0.23.2 and later) did not, so `install.py --check`,
+  `install_cron.py` and the test suite failed with `ModuleNotFoundError` whenever the home held no `hermes-agent`
+  checkout. The installers now add the resolved core's own directory at the end of the import path, so its newer
+  modules resolve and nothing that resolved before changes.
+
 ## 3.14.1 — 2026-12-13
 
 - **The bridge step starts only for a pair that really sends from here** (review of #66). It looked for the word
