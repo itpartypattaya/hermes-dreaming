@@ -81,7 +81,7 @@
   <text x="585" y="254" class="sub" text-anchor="middle">dream-forget-sweep · Python stdlib</text>
   <text x="585" y="267" class="sub" text-anchor="middle">no network by default · run by the Hermes</text>
   <text x="585" y="280" class="sub" text-anchor="middle">scheduler; dream-reject.py by hand</text>
-  <text x="585" y="293" class="sub" text-anchor="middle">fact bridge: asks the plugin for counts only</text>
+  <text x="585" y="293" class="sub" text-anchor="middle">fact bridge: keeps counts only, never text</text>
 
   <line x1="585" y1="309" x2="585" y2="392" stroke="#34d399" stroke-width="1.2" marker-end="url(#a-green)"/>
   <text x="594" y="342" class="tiny">compact JSON, only when</text>

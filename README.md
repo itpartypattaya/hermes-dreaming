@@ -713,7 +713,7 @@ behaviour against `SKILL.md` with skill-creator; CI does not run them. Issues an
 - **Text, not ids.** SQLite reuses ids; state is keyed by a text fingerprint, so a re-extracted fact
   is recognised.
 - **Zero writes is a success.** A night is capped at 6 memory changes, and an entry is changed only
-  with text the script hands over verbatim.
+  with verbatim text: what the script hands over or, in a file near its limit, the memory block of the system prompt.
 - Borrowed ideas: OpenClaw (phases, weights, gates, loss fraction, explain), mem0 (nearest entry →
   update instead of append), Graphiti (supersession as a flag), Generative Agents (evidence
   citations), MemoryBank (decay by strength).
