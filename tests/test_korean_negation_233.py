@@ -34,6 +34,9 @@ class KoreanConflictTests(unittest.TestCase):
                 ("한국 겨울은 춥지 않다", "- 한국 겨울은 추워요"),  # stems that change their consonant
                 ("사용자는 음악을 안 듣는다", "- 사용자는 음악을 들어요"),
                 ("사용자는 답을 모르지 않는다", "- 사용자는 답을 몰라요"),
+                ("사용자는 내일 학교에 안 갈 거예요", "- 사용자는 내일 학교에 갈 거예요"),
+                ("사용자는 커피를 못 마셔요", "- 사용자는 커피를 마실 수 있어요"),
+                ("사용자는 커피를 마실 수 없다", "- 사용자는 커피를 마신다"),
                 ("사용자는 운동 안 해요", "- 사용자는 매일 운동해요"),  # 운동을 하다 / 운동하다
                 ("사용자는 운동을 안 해요", "- 사용자는 운동합니다"),
                 ("사용자는 수영을 못해요", "- 사용자는 수영을 해요"),  # written together
@@ -79,6 +82,8 @@ class KoreanConflictTests(unittest.TestCase):
                 ("이미지 말고 텍스트로 보낸다", "- 이미지 파일은 PNG로 저장한다"),  # a noun in 지
                 ("사용자는 약을 먹지 않으면 안 된다", "- 사용자는 약을 먹는다"),  # has to take it
                 ("사용자는 약을 먹지 않을 수 없다", "- 사용자는 약을 먹는다"),
+                ("사용자는 약을 안 먹으면 안 돼요", "- 사용자는 약을 먹어요"),
+                ("사용자는 커피를 마시지 않을 수가 없어요", "- 사용자는 커피를 마셔요"),
                 ("사용자는 방 안 조명을 켠다", "- 사용자는 방 조명을 켠다"),
                 ("사용자는 커피 아니면 차를 마신다", "- 사용자는 커피를 마신다"),  # "or"
                 ("가지마 씨는 서울에 산다", "- 가지마 씨는 서울에 살아요"),  # a name
@@ -105,12 +110,12 @@ class KoreanConflictTests(unittest.TestCase):
         def spent(n):
             total = 0.0
             for unit in ("마시지 않고 ", "안 마신다 ", "가", "가지", "커피가 없", "커피가 "):
-                text = "커피를 안 " + unit * (n // len(unit))
+                text, other = "커피를 안 " + unit * (n // len(unit)), "차를 마셔요 " * (n // 7)
                 best = float("inf")
                 for _ in range(2):
                     start = time.perf_counter()
                     dream._negates_anything.__wrapped__(text)
-                    dream._cjk_flips(dream._cjk_negated(text), text)
+                    dream._cjk_flips(dream._cjk_negated(text), other)
                     dream._ko_said.cache_clear()
                     best = min(best, time.perf_counter() - start)
                 total += best

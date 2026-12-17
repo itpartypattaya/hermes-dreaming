@@ -186,7 +186,11 @@ KO_NEG_AFTER = re.compile(r"([가-힣]{1,12})지[는도를]?( ?)(?:않|못[하�
 # 머지않아, 못지않게, 마지못해; a noun in «지»: «이미지 말고 텍스트로»
 KO_NOT_A_VERB = re.compile(r"^(?:머|못|마)$|(?:아버|이미|메시|페이|패키|편|바|돼|강아|반|잡|먼|휴|단|나머|거|배)$")
 # «먹지 않으면 안 된다», «먹지 않을 수 없다»: has to
-KO_MUST = re.compile(r"(?:않|못하)(?:으면|면) 안 ?[되돼된됩]|않을 수 ?없")
+KO_MUST = re.compile(r"(?:않|못하)(?:으면|면) 안 ?[되돼된됩]|않을 수[가는도]? ?없")
+KO_MUST_AFTER = re.compile(r" 안 ?[되돼된됩]")  # after «안 먹으면»
+# «마실 수 없다» is cannot, as «못 마신다»; «마실 수 있다», «마실 거예요» say it plainly
+KO_CANNOT = re.compile(r"(?<![가-힣])((?!않)[가-힣]{1,12}) 수[가는도]? 없(?!이)")
+KO_CAN = re.compile(r" (?:수[가는도]? 있|거|것)")
 # Stems whose last consonant changes before a vowel: «걷다» / «걸어요», «짓다» / «지어요». Those in ㅂ («춥다» / «추워요») all do
 # but the ones listed.
 KO_STEM_CHANGES = {"걷": "걸", "듣": "들", "묻": "물", "싣": "실", "깨닫": "깨달", "짓": "지", "낫": "나", "붓": "부", "잇": "이",

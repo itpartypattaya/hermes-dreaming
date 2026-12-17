@@ -2709,13 +2709,21 @@ def _ko_said(text):
         before = _ko_before(text, m.start())
         if _LANG.KO_ONLY.search(before) or _LANG.KO_PLACE.search(before) and _ko_noun(m.group(1)) != m.group(1):
             continue
+        if m.group(1).endswith("면") and _LANG.KO_MUST_AFTER.match(text, m.end()):
+            taken.discard(m.start(1))  # «안 먹으면 안 된다»: has to
+            continue
         negate(m.group(1), m.start(), m.group(0))
+    for m in _LANG.KO_CANNOT.finditer(text):
+        if (ord(m.group(1)[-1]) - 0xAC00) % 28 == 8:
+            taken.add(m.start(1))
+            negate(m.group(1), m.start(1), m.group(0))
     words = list(_KO_WORD_RE.finditer(text))
     for k, m in enumerate(words):
         form = m.group(0)
         ending = _LANG.KO_ENDING.search(form)
         nominal = len(form) > 1 and (ord(form[-1]) - 0xAC00) % 28 == 16  # «좋아함», «마심»: the style of a note
-        if m.start() in taken or not (ending and ending.start() or nominal):
+        can = (ord(form[-1]) - 0xAC00) % 28 == 8 and _LANG.KO_CAN.match(text, m.end())
+        if m.start() in taken or not (ending and ending.start() or nominal or can):
             continue
         if _LANG.KO_DESCRIBES.search(form) and not (
                 k + 1 < len(words) and words[k + 1].group(0).startswith(_LANG.KO_THE_FACT_THAT)):
@@ -2734,18 +2742,27 @@ def _ko_flips(text, other):
     out = {}
     _, negated = _ko_said(text)
     theirs, theirs_negated = _ko_said(other)
+    known = {}
 
-    def same(one, two):
-        """Do two verbs speak of one thing: of the same object, or, where one has none marked, of a word the two share."""
-        return one[0] == two[0] if one[0] and two[0] else (
-            one[0] in two[1] if one[0] else two[0] in one[1] if two[0] else
-            not one[1] or not two[1] or not set(one[1][:2]).isdisjoint(two[1]))
+    def said_of(thing, where, root):
+        """Does a verb of *where* with this root speak of *thing*: of the same object, or, where one of the two has none
+        marked, of a word they share? What the verbs of a root are said of is gathered once."""
+        key = (id(where), root)
+        if key not in known:
+            things = where.get(root, ())
+            loose = [t for t in things if not t[0]]
+            known[key] = ({t[0] for t in things if t[0]}, {w for t in loose for w in t[1]}, any(not t[1] for t in loose))
+        objects, near, nothing = known[key]
+        if thing[0]:
+            return thing[0] in objects or thing[0] in near or nothing
+        if not thing[1]:
+            return bool(objects or near or nothing)
+        return nothing or not objects.isdisjoint(thing[1]) or not near.isdisjoint(thing[1][:2])
 
     for root, things in negated.items():
         for *thing, phrase in things:
             # «커피를 안 마시고 차를 마신다» negates drinking coffee only, and «커피를 주문하고 물을 마신다» drinks water
-            if any(same(thing, t) for t in theirs.get(root, ())) and not any(
-                    same(thing, t) for t in theirs_negated.get(root, ())):
+            if said_of(thing, theirs, root) and not said_of(thing, theirs_negated, root):
                 out[f"ko {root} {thing[0] or ' '.join(thing[1][:1])}"] = phrase
     for negation, said, mark in ((_LANG.KO_NONE, _LANG.KO_HAS, "없"), (_LANG.KO_IS_NOT, _LANG.KO_IS, "아니")):
         nouns = {}  # each noun is looked for in the other text once, however often this one negates it
