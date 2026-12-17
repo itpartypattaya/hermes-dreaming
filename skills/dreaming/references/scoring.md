@@ -283,7 +283,8 @@ without a dictionary of words. Korean writes "not" into the verb, so a list of w
 말다 / 마세요` after a verb, `안 / 못` before one, `없다` and `아니다` after a noun. The verb is compared without its ending
 («마시지», «마신다», «마셔요» are one) and together with the thing it is said of: «커피를 안 마신다» / «커피를 마셔요» flip,
 «커피를 안 마신다» / «차를 마신다» do not; «페이지마다», «머지않아», «집 안 청소», «커피밖에 안 마신다», «설탕 없이» and «먹지 않으면 안 된다» (has to) negate nothing
-here, and a verb that describes the next word («커피를 마시는 사람») says nothing of the person. Reported as `fact_negations` / `memory_negations`, and such a candidate is no
+here, and a verb that describes the next word («커피를 마시는 사람», «안 마신 친구», «차가 없는 친구») says nothing of the person, nor does a
+condition («안 먹으면 아프다»). What the clause is about («사용자는») is no shared thing: «서울에 안 산다» / «부산에 산다» do not flip (3.15.1). Reported as `fact_negations` / `memory_negations`, and such a candidate is no
 duplicate for fuzzy dedupe, for an identical head or a verbatim substring ("use X"
 inside "do not use X"), or for the reject list either. An entry that holds a
 secret or an instruction shows nothing of itself: `entry` is a placeholder,

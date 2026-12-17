@@ -2625,7 +2625,7 @@ def _ko_root(form):
     found = _LANG.KO_ENDING.search(form)
     ending = found.group(0) if found and found.start() else ""
     stem = form[:len(form) - len(ending)]
-    if len(stem) > 1 and stem[-1] in "었았였겠":
+    if len(stem) > 1 and (stem[-1] in "었았였겠" or stem[-1] == "을" and not ending):  # «먹을 수 없다», «먹을 거예요»
         stem = stem[:-1]
     stem = _LANG.KO_STEM_CHANGES.get(stem, stem)
     *rest, last = stem
@@ -2645,7 +2645,7 @@ def _ko_root(form):
     return chr(0xAC00 + lead * 588 + _KO_VOWEL.get(vowel, vowel) * 28)
 
 
-_KO_VOWEL = {1: 0, 4: 18, 6: 20, 9: 8, 14: 13}  # the vowel of the stem in 해 (하), 써 (쓰), 져 (지), 봐 (보), 줘 (주)
+_KO_VOWEL = {1: 0, 4: 18, 6: 20, 9: 8, 10: 11, 14: 13}  # the vowel of the stem in 해 (하), 써 (쓰), 져 (지), 봐 (보), 돼 (되), 줘 (주)
 
 
 def _ko_noun(word):
@@ -2659,60 +2659,67 @@ def _ko_before(text, end):
     return (text[max(0, end - 24):end].split() or [""])[-1]
 
 
-def _ko_object(text, end):
-    """What the verb that starts at *end* is said of, by the words before it in its clause: (its marked object «커피를»,
-    «차도» or "", every word of the clause without its particle, the nearest first). «커피 대신 차를» is not said of 커피."""
+def _ko_verb(form, text, end):
+    """(root, marked object, words, topic) of the verb *form* that starts at *end*: its root (_ko_root) and what it is said of,
+    by the words before it in its clause: the object marked so («커피를») or "", the other words without their particles, the
+    nearest first, and whom or what the clause is about («사용자는») or "". Two people's sentences share the topic, so it
+    tells two claims apart only where nothing else is said. «커피 대신 차를» is not said of 커피. «운동을 하다», «운동 안 해요» are the
+    verb «운동하다»: its noun goes into the root, and the rest («영어 공부를 해요») is what it is said of."""
     words = re.split(r"[.,;:!?]", text[max(0, end - 60):end])[-1].split()
     words = [w for k, w in enumerate(words) if w not in _LANG.KO_INSTEAD and words[k + 1:k + 2] != []
              and words[k + 1] not in _LANG.KO_INSTEAD or k == len(words) - 1 and w not in _LANG.KO_INSTEAD]
-    marked = next((w[:-1] for w in reversed(words) if len(w) > 1 and w[-1] in "을를도"), "")
-    return marked, tuple(_ko_noun(w) for w in reversed(words))
-
-
-def _ko_doing(stem, thing):
-    """(root, (marked object, words)) of a verb stem: «운동하다» without an object is «운동을 하다»."""
-    root = _ko_root(stem + "지")
-    if stem.endswith("하") and len(stem) > 2 and stem[-2] not in "아어워" and not thing[0]:
-        return "하", (stem[:-1], (stem[:-1], *thing[1]))
-    return root, thing
-
-
-def _ko_stem(form):
-    """*form* of a 하-verb as its stem («운동해요», «운동한다» -> «운동하»), any other form as it is."""
-    found = _LANG.KO_ENDING.search(form)
-    base = form[:found.start()] if found and found.start() else form
-    return base[:-1] + "하" if len(base) > 2 and base[-1] in "하해한합함했" else ""
+    words = [w for w in words if re.search(r"\w", w) and w not in _LANG.KO_ADVERBS and _ko_noun(w) not in _LANG.KO_ADVERBS]
+    topic = next((w for w in words if len(w) > 1 and w[-1] in "은는" or _ko_noun(w) in _LANG.KO_PERSON), "")
+    words = [w for w in words if w != topic and _ko_noun(w) not in _LANG.KO_PERSON]
+    root, topic = _ko_root(form), _ko_noun(topic)
+    if root == "하":
+        what = next((w for w in reversed(words) if len(w) > 1 and w[-1] in "을를"), words[-1] if words else "")
+        if what and not re.search(r"(?:에|에서|로|와|과|고|게|서|면|지)$", what):
+            words.remove(what)
+            root = _ko_root((what[:-1] if len(what) > 1 and what[-1] in "을를은는도만" else what) + "하지")
+        elif not words and topic and topic not in _LANG.KO_PERSON:
+            root, topic = _ko_root(topic + "하지"), ""
+    marked = next((w[:-1] for w in reversed(words) if len(w) > 1 and w[-1] in "을를"), "")
+    # «포도» (grapes) ends as «차도» ("tea too") does, «고양이» (a cat) as «차이»: both readings
+    names = tuple(frozenset((_ko_noun(w), w)) for w in reversed(words))
+    return root, marked, names, topic
 
 
 @functools.lru_cache(maxsize=4096)
 def _ko_said(text):
-    """({root: [(object, words), …]} said plainly, {root: [(object, words, phrase), …]} negated) by the Korean verbs of
-    *text*, normalized: the verb's root (_ko_root) with what it is said of (_ko_object)."""
-    plain, negated, taken = {}, {}, set()
+    """({root: [(object, words, topic), …]} said plainly, {root: [(object, words, topic, phrase), …]} negated) by the Korean
+    verbs of *text*, normalized: the verb's root with what it is said of (_ko_verb)."""
+    plain, negated, taken, auxiliaries, must = {}, {}, set(), set(), set()
 
     def negate(form, at, phrase, end):
         if _LANG.KO_DESCRIBED.match(text, end):
             return  # said of the next word: «커피를 안 마시는 친구»
-        stem = _ko_stem(form)
-        root, thing = _ko_doing(stem, _ko_object(text, at)) if stem else (_ko_root(form), _ko_object(text, at))
-        if stem and root == "하":
-            phrase = phrase if phrase.startswith(stem[:-1]) else f"{stem[:-1]} {phrase}"
+        root, *thing = _ko_verb(form, text, at)
+        if root != "하" and _ko_root(form) == "하":
+            phrase = f"{root[:-1]} {phrase}"  # «운동 안 해요»: name what is not done
         negated.setdefault(root, []).append((*thing, phrase))
 
     for m in _LANG.KO_NEG_AFTER.finditer(text):
         if _LANG.KO_MUST.search(m.group(0) + text[m.end():m.end() + 8]):
             continue  # has to: said plainly
         taken.add(m.start(1))
+        if m.group(2) and not _LANG.KO_NOT_A_VERB.search(m.group(1)):
+            auxiliaries.add(m.end(2))  # «포기하지 못한다»: this «못한다» is of giving up, no verb of its own
+        if text.startswith(("면", "으면"), m.end()):
+            continue  # «마시지 않으면 …»: if, no claim
         if not _LANG.KO_NOT_A_VERB.search(m.group(1)) and not _LANG.KO_ONLY.search(_ko_before(text, m.start(1))) and (
                 m.group(2) or not text[m.start(1):m.end() + 1].endswith("지마다")):
             negate(m.group(1) + "지", m.start(1), m.group(0).strip(), m.end())
     for m in _LANG.KO_NEG_BEFORE.finditer(text):
         taken.add(m.start() if m.group(0)[1] != " " else m.start(1))
+        if m.start() in auxiliaries:
+            continue
         before = _ko_before(text, m.start())
         if _LANG.KO_ONLY.search(before) or _LANG.KO_PLACE.search(before) and _ko_noun(m.group(1)) != m.group(1):
             continue
-        if m.group(1).endswith("면") and _LANG.KO_MUST_AFTER.match(text, m.end()):
-            taken.discard(m.start(1))  # «안 먹으면 안 된다»: has to
+        if m.group(1).endswith("면"):  # «안 먹으면 …»: if, no claim; «안 먹으면 안 된다»: has to
+            if _LANG.KO_MUST_AFTER.match(text, m.end()):
+                must.add(m.start(1))
             continue
         negate(m.group(1), m.start(), m.group(0), m.end() - 1)
     for m in _LANG.KO_CANNOT.finditer(text):
@@ -2725,14 +2732,15 @@ def _ko_said(text):
         ending = _LANG.KO_ENDING.search(form)
         nominal = len(form) > 1 and (ord(form[-1]) - 0xAC00) % 28 == 16  # «좋아함», «마심»: the style of a note
         can = (ord(form[-1]) - 0xAC00) % 28 == 8 and _LANG.KO_CAN.match(text, m.end())
-        if m.start() in taken or not (ending and ending.start() or nominal or can):
+        if m.start() not in must and (m.start() in taken or form.endswith("면")):
+            continue  # read above; «커피를 마시면 잠을 못 잔다»: if, no claim
+        if not (ending and ending.start() or nominal or can):
             continue
         if _LANG.KO_DESCRIBES.search(form) and not (
                 k + 1 < len(words) and words[k + 1].group(0).startswith(_LANG.KO_THE_FACT_THAT)):
             continue
-        stem, thing = _ko_stem(form), _ko_object(text, m.start())
-        root, thing = _ko_doing(stem, thing) if stem else (_ko_root(form), thing)
-        plain.setdefault(root, []).append(thing)
+        root, *thing = _ko_verb(form, text, m.start())
+        plain.setdefault(root, []).append(tuple(thing))
     return plain, negated
 
 
@@ -2748,32 +2756,55 @@ def _ko_flips(text, other):
 
     def said_of(thing, where, root):
         """Does a verb of *where* with this root speak of *thing*: of the same object, or, where one of the two has none
-        marked, of a word they share? What the verbs of a root are said of is gathered once."""
+        marked, of a word they share; where one says nothing but whom it is about, of the same one? What the verbs of a
+        root are said of is gathered once."""
         key = (id(where), root)
         if key not in known:
-            things = where.get(root, ())
-            loose = [t for t in things if not t[0]]
-            known[key] = ({t[0] for t in things if t[0]}, {w for t in loose for w in t[1]}, any(not t[1] for t in loose))
-        objects, near, nothing = known[key]
-        if thing[0]:
-            return thing[0] in objects or thing[0] in near or nothing
-        if not thing[1]:
-            return bool(objects or near or nothing)
-        return nothing or not objects.isdisjoint(thing[1]) or not near.isdisjoint(thing[1][:2])
+            loose = [t[:3] for t in where.get(root, ()) if not t[0]]
+            known[key] = ({t[0] for t in where.get(root, ()) if t[0]}, {w for _, names, _ in loose for w in frozenset().union(*names)},
+                          {topic for _, names, topic in loose if not names}, {topic for _, _, topic in loose})
+        objects, near, alone, topics = known[key]
+        marked, names, topic = thing
+        if "" in alone:
+            return True  # the verb and nothing else
+        if marked:
+            return marked in objects or marked in near or marked in alone
+        if not names:
+            return bool(objects or topics) if not topic else topic in topics or topic in near or topic in objects
+        nearest = frozenset().union(*names[:2])
+        return not (objects | near | alone).isdisjoint(nearest) or bool(topic) and (topic in alone or topic in objects)
 
     for root, things in negated.items():
         for *thing, phrase in things:
             # «커피를 안 마시고 차를 마신다» negates drinking coffee only, and «커피를 주문하고 물을 마신다» drinks water
             if said_of(thing, theirs, root) and not said_of(thing, theirs_negated, root):
-                out[f"ko {root} {thing[0] or ' '.join(thing[1][:1])}"] = phrase
+                out[f"ko {root} {thing[0] or (min(thing[1][0], key=len) if thing[1] else thing[2])}"] = phrase
     for negation, said, mark in ((_LANG.KO_NONE, _LANG.KO_HAS, "없"), (_LANG.KO_IS_NOT, _LANG.KO_IS, "아니")):
+        # what the other text denies too is agreed on, whatever it says of earlier: «차가 있었지만 지금은 차가 없다»
+        denied = {m.group(1) for m in negation.finditer(other) if not _LANG.KO_DESCRIBED.match(other, m.end())}
+
+        def says(where, noun, needed, said=said):
+            """Does *where* say there is / it is *noun*? «번역이 필요없다» is said of the translation, not of the dictionary
+            somebody needs."""
+            return noun in where and any(
+                noun != "필요" or not needed or (_ko_needed(where, m.start()) or needed) == needed
+                for m in re.finditer(rf"(?<![가-힣]){re.escape(noun)}{said}", where))
+
         nouns = {}  # each noun is looked for in the other text once, however often this one negates it
         for m in negation.finditer(text):
-            nouns.setdefault(m.group(1), m.group(0).strip())
-        for noun, phrase in nouns.items():
-            if noun in other and not _LANG.KO_ONLY.search(noun) and re.search(rf"(?<![가-힣]){re.escape(noun)}{said}", other):
+            if m.group(1) not in denied and not _LANG.KO_DESCRIBED.match(text, m.end()):
+                nouns.setdefault(m.group(1), (m.group(0).strip(), _ko_needed(text, m.start())))
+        for noun, (phrase, needed) in nouns.items():
+            # «예전에 학생이 아니었지만 지금은 학생이다» says both
+            if not _LANG.KO_ONLY.search(noun) and says(other, noun, needed) and not says(text, noun, needed):
                 out[f"ko {noun} {mark}"] = phrase
     return out
+
+
+def _ko_needed(text, end):
+    """What is needed, of «필요하다» / «필요없다» at *end*: the noun before it, "" for none."""
+    before = _ko_before(text, end)
+    return "" if before in _LANG.KO_ADVERBS or _ko_noun(before) in _LANG.KO_PERSON else _ko_noun(before)
 
 
 _KO_NEGATION_RE = re.compile(_LANG.KO_NEGATION_ANY)
