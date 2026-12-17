@@ -3,6 +3,12 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.15.2 — 2026-12-18
+
+- **The screen of holographic 0.54.2**: a secret right after the name of a service or a model is told. `пароль Яндекс.Метрики
+  Qwerty1234` and `token gpt-4o Zx81Lk22Pq` passed the screen and could be shown in the report or offered for memory. Two kinds of
+  long text that took the screen over a minute are read in about 2 s.
+
 ## 3.15.1 — 2026-12-17
 
 Fixes from a review of 3.14.4 and 3.15.0, and the README and diagrams brought up to date.
