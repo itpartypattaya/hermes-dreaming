@@ -3,6 +3,16 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## Unreleased
+
+- **Korean negation in the polarity check** (itpartypattaya/hermes-plugin-holographic#233). «사용자는 커피를 마신다» against
+  «사용자는 커피를 마시지 않는다» shared every word, so the pair was no conflict and a negated message counted as a mention
+  of the fact. Korean negates inside the verb, so an entry in `NEGATION_WORDS` could not tell it: the endings `-지 않다 /
+  못하다 / 말다`, `안 / 못` before a verb, `없다` and `아니다` are read by their own rule, next to the Chinese one, in
+  `conflicts`, in dedupe against memory and rejections, and in the count of mentions. The verb is compared without its
+  ending and with its object. Known limits: a verb that changes its consonant («춥다» / «추워요») is not recognised in its
+  other form; a double negation reads as one.
+
 ## 3.14.3 — 2026-12-14
 
 - **The loss guard no longer takes an offload to a skill or a note for a loss** (#73). The nightly pass works
