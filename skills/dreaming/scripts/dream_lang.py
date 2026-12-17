@@ -183,26 +183,40 @@ niet geen nooit niets zonder değil asla nie nigdy żaden tidak bukan belum tanp
 # «아니다» (is not) after a noun. «페이지마다» (every page), «머지않아» (soon), «못지않게» (no less than), «없이» (without: a detail,
 # not a claim), «없애다» (remove), «없어지다» (disappear) and «커피 아니면 차» (or) are none.
 KO_NEG_AFTER = re.compile(r"([가-힣]{1,12})지[는도를]?( ?)(?:않|못[하한할함합해했]|말(?:고|아|자|라|았|것| 것)|마(?:세요|라|십시오|요|$|(?= )))")
-KO_NOT_A_VERB = frozenset({"머", "못", "마"})  # 머지않아, 못지않게, 마지않다
-KO_NEG_BEFORE = re.compile(r"(?<![가-힣])[안못] ([가-힣]{1,12})")
+# 머지않아, 못지않게, 마지못해; a noun in «지»: «이미지 말고 텍스트로»
+KO_NOT_A_VERB = re.compile(r"^(?:머|못|마)$|(?:아버|이미|메시|페이|패키|편|바|돼|강아|반|잡|먼|휴|단|나머|거|배)$")
+# «먹지 않으면 안 된다», «먹지 않을 수 없다»: has to
+KO_MUST = re.compile(r"(?:않|못하)(?:으면|면) 안 ?[되돼된됩]|않을 수 ?없")
+# Stems whose last consonant changes before a vowel: «걷다» / «걸어요», «짓다» / «지어요». Those in ㅂ («춥다» / «추워요») all do
+# but the ones listed.
+KO_STEM_CHANGES = {"걷": "걸", "듣": "들", "묻": "물", "싣": "실", "깨닫": "깨달", "짓": "지", "낫": "나", "붓": "부", "잇": "이",
+                   "긋": "그", "젓": "저"}
+KO_KEEPS_B = tuple("입잡씹뽑좁접집꼽업")
+KO_NEG_BEFORE = re.compile(r"(?<![가-힣])(?:[안못] |못(?=[하한할함합해했])|[안못](?=마[시셔신실심십셨]|먹|가[요지고]|간다|갑니|하[고지]|해[요]|합니|한다))([가-힣]{1,12})")
 # «운전할 수 없다» is said of driving: a dependent noun (수, 줄, 적) is taken with its verb, and a verb of one syllable with the
 # word before it («수영을 할 수 없다»)
 KO_NONE = re.compile(r"((?:(?<![가-힣])[가-힣]{1,12} [가-힣]|(?<![가-힣])[가-힣]{2,12}) (?:수|줄|적)|[가-힣a-z0-9_-]{1,20}?)"
                      r"[이가은는도]? ?없(?!이|[애앤앨앴앱]|어[지진질집졌져])")
 KO_IS_NOT = re.compile(r"([가-힣a-z0-9_-]{1,20})[이가은는] ?아(?:니(?!면)|닌|닙|님|녜|냐)")
 KO_NEGATION_ANY = (r"[가-힣]지[는도를]? ?(?:않|못|말|마)|(?<![가-힣])[안못] [가-힣]|없(?!이|[애앤앨앴앱])"
-                   r"|[이가은는] ?아[니닌닙님녜냐]")
+                   r"|[이가은는] ?아[니닌닙님녜냐]|(?<![가-힣])못[하한할함합해했]|(?<![가-힣])[안못](?:마|먹|가|간|갑|하|해|합|한)")
 # «커피밖에 안 마신다» drinks only coffee, «마실 수밖에 없다» has to, «커피뿐만 아니라» is "not only"
 KO_ONLY = re.compile(r"(?:[^창집문방](?<!건물)(?<!회사)(?<!학교)밖에|뿐(?:만)?이?|만이)$")  # «창밖에»: outside the window
 # Where «안» is "inside": «집 안 청소를 한다», «방 안 의자»
 KO_PLACE = re.compile(r"(?:집|방|차|실|관|가방|상자|박스|서랍|냉장고|주머니|병|컵|학교|회사|건물|도시|동네|나라|폴더|창고|가게|역|숲|몸|지갑|통|버스|기차|파일|화면|범위|기간)$")
 # The endings a verb is said with, and the particles after a noun
 KO_ENDING = re.compile(r"(?:는다|습니다|니다|다|어요|아요|여요|요|는|은|던|고|지만|지|으면|면|어서|아서|서|기를|기|어|아|네|죠|게|으며|며|는데|자)$")
+# A verb that says something of its own: not one that describes the next word («커피를 마시는 사람»), but «마시는 편이다», «마시는 것»
+KO_DESCRIBES = re.compile(r"(?:[는은던]|[^가-힣])$")
+KO_THE_FACT_THAT = ("편", "것", "걸", "게", "건", "거")
+# «커피 대신 차를», «커피 말고 차를»: the word before is what is not meant
+KO_INSTEAD = ("대신", "대신에", "말고")
 KO_PARTICLE = re.compile(r"(?:[을를이가은는도만에와과]|에서|으로|로)$")
-KO_IS = r"(?:이?다|입니다|이에요|예요|이야|야|임|인|이고|이며)(?![가-힣])"
-# «돈이 있다», «아이가 둘 있다» (up to two words, none of them another subject), «필요하다»; not «돈이 하나도 없다»
+KO_IS = r"(?:이?다|입니다|이에요|예요|이야|야|임|이고|이며)(?![가-힣])"
+# «돈이 있다», «아이가 둘 있다» (up to two words, none of them another subject); not «돈이 하나도 없다». «필요없다» is the opposite
+# of «필요하다»
 KO_HAS = (r"(?:[이가은는도을를]?(?: ?|(?: (?![^ ]*없)[가-힣0-9]{1,5}(?<![이가은는])){1,2} )있"
-          r"|하[다고며지면여]|한다|한(?![가-힣])|해(?:요|서)?(?![가-힣])|합니|했)")
+          r"|(?<=필요)[이가은는]? ?(?:하[다고며지면여]|한|해|합니|했))")
 
 
 # A modal carries the negated verb: the word after it is negated too.

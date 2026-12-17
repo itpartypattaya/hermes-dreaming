@@ -10,8 +10,8 @@ is the one in `plugin.json`.
   of the fact. Korean negates inside the verb, so an entry in `NEGATION_WORDS` could not tell it: the endings `-지 않다 /
   못하다 / 말다`, `안 / 못` before a verb, `없다` and `아니다` are read by their own rule, next to the Chinese one, in
   `conflicts`, in dedupe against memory and rejections, and in the count of mentions. The verb is compared without its
-  ending and with its object. Known limits: a verb that changes its consonant («춥다» / «추워요») is not recognised in its
-  other form; a double negation reads as one.
+  ending («마신다», «마셔요», «추워요» of «춥다») and with its object, so «커피를 안 마신다» is no conflict with «커피 대신 차를
+  마신다». Known limit: without a dictionary two short verbs may share a root («걷다» and «걸다»).
 
 ## 3.14.3 — 2026-12-14
 

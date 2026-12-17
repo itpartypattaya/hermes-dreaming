@@ -282,8 +282,8 @@ conflict; 无锡, 没收, 别墅 are the same word on both sides (3.1.0, 3.1.1).
 without a dictionary of words. Korean writes "not" into the verb, so a list of words cannot tell it: `-지 않다 / 못하다 /
 말다 / 마세요` after a verb, `안 / 못` before one, `없다` and `아니다` after a noun. The verb is compared without its ending
 («마시지», «마신다», «마셔요» are one) and together with the thing it is said of: «커피를 안 마신다» / «커피를 마셔요» flip,
-«커피를 안 마신다» / «차를 마신다» do not; «페이지마다», «머지않아», «집 안 청소», «커피밖에 안 마신다» and «설탕 없이» negate nothing
-here. A verb that changes its consonant («춥다» / «추워요», «듣다» / «들어요») is not recognised in its other form. Reported as `fact_negations` / `memory_negations`, and such a candidate is no
+«커피를 안 마신다» / «차를 마신다» do not; «페이지마다», «머지않아», «집 안 청소», «커피밖에 안 마신다», «설탕 없이» and «먹지 않으면 안 된다» (has to) negate nothing
+here, and a verb that describes the next word («커피를 마시는 사람») says nothing of the person. Reported as `fact_negations` / `memory_negations`, and such a candidate is no
 duplicate for fuzzy dedupe, for an identical head or a verbatim substring ("use X"
 inside "do not use X"), or for the reject list either. An entry that holds a
 secret or an instruction shows nothing of itself: `entry` is a placeholder,
