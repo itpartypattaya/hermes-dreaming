@@ -223,6 +223,7 @@ KO_ADVERBS = frozenset("""정말 정말로 진짜 아주 매우 너무 무척 �
 조금 좀 꼭 절대 절대로 오늘 어제 내일 원래 다시 또 다 안 못 그냥 하나 이미 벌써""".split())
 # The one who speaks or is spoken of, without the particle: «사용자는», «저는», «제가», «저도»
 KO_PERSON = frozenset("사용자 저 나 제 내 우리 저희".split())
+KO_SPEAKER = frozenset("저 나 제 내".split())  # in a message, the one a fact calls «사용자»
 # «커피 대신 차를», «커피 말고 차를»: the word before is what is not meant
 KO_INSTEAD = ("대신", "대신에", "말고")
 KO_PARTICLE = re.compile(r"(?:[을를이가은는도만에와과]|에서|으로|로)$")

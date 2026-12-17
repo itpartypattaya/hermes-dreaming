@@ -2672,6 +2672,8 @@ def _ko_verb(form, text, end):
     topic = next((w for w in words if len(w) > 1 and w[-1] in "은는" or _ko_noun(w) in _LANG.KO_PERSON), "")
     words = [w for w in words if w != topic and _ko_noun(w) not in _LANG.KO_PERSON]
     root, topic = _ko_root(form), _ko_noun(topic)
+    if topic in _LANG.KO_SPEAKER:
+        topic = "사용자"
     if root == "하":
         what = next((w for w in reversed(words) if len(w) > 1 and w[-1] in "을를"), words[-1] if words else "")
         if what and not re.search(r"(?:에|에서|로|와|과|고|게|서|면|지)$", what):
