@@ -3,7 +3,7 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
-## Unreleased
+## 3.15.0 — 2026-12-17
 
 - **Korean negation in the polarity check** (itpartypattaya/hermes-plugin-holographic#233). «사용자는 커피를 마신다» against
   «사용자는 커피를 마시지 않는다» shared every word, so the pair was no conflict and a negated message counted as a mention
@@ -12,6 +12,18 @@ is the one in `plugin.json`.
   `conflicts`, in dedupe against memory and rejections, and in the count of mentions. The verb is compared without its
   ending («마신다», «마셔요», «추워요» of «춥다») and with its object, so «커피를 안 마신다» is no conflict with «커피 대신 차를
   마신다». Known limit: without a dictionary two short verbs may share a root («걷다» and «걸다»).
+
+## 3.14.4 — 2026-12-17
+
+- **The consolidation instructions name text the agent can see** (#75). When a memory file is near its limit, the
+  nightly prompt and step 8 of the skill told the agent to copy an entry's exact words from `current_entries`. A
+  successful `memory` call does not return that list, and a failed batch leaves it out on purpose. Both now point at
+  the memory block of the system prompt, where the core puts MEMORY.md and USER.md for a cron session too, and say
+  that it is a snapshot from the start of the run. The rule that an entry is changed only from `full_entry` names this
+  as its exception, and neither calls the limit silent any more: the core refuses an `add` that does not fit with an
+  error. The retry after a failed single change still reads `current_entries`, which that error usually carries. The
+  gate's payload is unchanged. Re-run `install_cron.py` to update the prompt of an existing job; an edited prompt is
+  left alone, as before.
 
 ## 3.14.3 — 2026-12-14
 

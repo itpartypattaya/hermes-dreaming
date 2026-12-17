@@ -443,6 +443,8 @@ the dream.
 - **memory_pressure** — present only when a file is at or above
   `precheck.memory_full_pct`: `[{file, percent, chars, limit}]`, worst first. The
   prompt keys its consolidation instruction off this field, not off raw percentages.
+  No entry text here on purpose: the core puts the entries of both files in the system prompt
+  of the cron session, and a second copy would need a secret screen of its own (#75).
 
 ## The unit of memory is the §-entry
 
