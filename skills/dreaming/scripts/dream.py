@@ -2618,8 +2618,8 @@ _CJK_ASPECT = "了过過着著"
 
 
 def _ko_root(form):
-    """What the forms of one Korean verb share: its sounds without the ending and the vowel the ending changes («마신다»,
-    «마셔요», «마시지» -> ㅁㅏㅅ; «먹는다», «먹어요» -> ㅁㅓㄱ). A stem of one open syllable keeps its vowel as the dictionary form
+    """What the forms of one Korean verb share: the stem without the ending, its last syllable cut to the consonant it begins
+    with when the ending changes its vowel («마신다», «마셔요», «마시지» -> "마" + ㅅ; «먹는다», «먹어요» -> 먹). A stem of one open syllable keeps its vowel as the dictionary form
     has it («써요», «쓴다» -> 쓰; «해요», «한다» -> 하). KNOWN LIMIT: a stem that changes its consonant («춥다» / «추워요», «듣다» /
     «들어요») has two roots, and no flip is seen between them."""
     found = _LANG.KO_ENDING.search(form)
@@ -2655,33 +2655,33 @@ def _ko_before(text, end):
 
 
 def _ko_object(text, end):
-    """What the verb that starts at *end* is said of: the nearest object before it in the clause («커피를», «차도»), else the
-    nearest word with another particle, or the one right before it; "" for none."""
+    """(what the verb that starts at *end* is said of, whether it is marked as its object): the nearest object before it in
+    the clause («커피를», «차도»), else the nearest word with another particle, or the one right before it; "" for none."""
     words = re.split(r"[.,;:!?]", text[max(0, end - 60):end])[-1].split()
     for word in reversed(words):
         if len(word) > 1 and word[-1] in "을를도":
-            return word[:-1]
+            return word[:-1], True
     for word in reversed(words):
         if _ko_noun(word) != word and not word.endswith(("고", "서")):
-            return _ko_noun(word)
-    return words[-1] if words else ""
+            return _ko_noun(word), False
+    return (words[-1] if words else ""), False
 
 
 @functools.lru_cache(maxsize=4096)
 def _ko_said(text):
-    """({root: {thing, …}} said plainly, {root: {thing: phrase}} negated) by the Korean verbs of *text*, normalized; the
+    """({root: {object, …}} said plainly, {root: {object: phrase}} negated) by the Korean verbs of *text*, normalized; the
     verb's root (_ko_root) with what it is said of (_ko_object)."""
     negated, taken = {}, set()
     for m in _LANG.KO_NEG_AFTER.finditer(text):
         taken.add(m.start(1))
-        if m.group(1) not in _LANG.KO_NOT_A_VERB and not _ko_before(text, m.start(1)).endswith("밖에") and (
+        if m.group(1) not in _LANG.KO_NOT_A_VERB and not _LANG.KO_ONLY.search(_ko_before(text, m.start(1))) and (
                 m.group(2) or not text[m.start(1):m.end() + 1].endswith("지마다")):
             root = _ko_root(m.group(1) + "지")
             negated.setdefault(root, {}).setdefault(_ko_object(text, m.start(1)), m.group(0).strip())
     for m in _LANG.KO_NEG_BEFORE.finditer(text):
         taken.add(m.start(1))
         before = _ko_before(text, m.start())
-        if _LANG.KO_ONLY.search(before) and before != "밖에" or _LANG.KO_PLACE.search(before) and (
+        if _LANG.KO_ONLY.search(before) or _LANG.KO_PLACE.search(before) and (
                 _ko_noun(m.group(1)) != m.group(1)):
             continue
         negated.setdefault(_ko_root(m.group(1)), {}).setdefault(_ko_object(text, m.start()), m.group(0))
@@ -2701,18 +2701,24 @@ def _ko_flips(text, other):
     plain, negated = _ko_said(text)
     theirs, theirs_negated = _ko_said(other)
     for root, things in negated.items():
-        both_ways = root in plain or root in theirs and root in theirs_negated
-        for thing, phrase in things.items():
-            # «커피를 안 마시고 차를 마신다» negates drinking coffee only
-            if root in theirs and thing not in theirs_negated.get(root, ()) and (
-                    thing in theirs[root] if both_ways else thing in other):
+        if root not in theirs:
+            continue
+        both_ways = root in plain or root in theirs_negated
+        marked = {thing for thing, is_object in theirs[root] if is_object}
+        negated_too = {thing for thing, _ in theirs_negated.get(root, ())}
+        for (thing, is_object), phrase in things.items():
+            # «커피를 안 마시고 차를 마신다» negates drinking coffee only, and «커피를 주문하고 물을 마신다» drinks water: where both
+            # texts say what the verb is done to, it has to be the same thing
+            same = (thing in marked if is_object and marked else
+                    thing in {t for t, _ in theirs[root]} if both_ways else thing in other)
+            if same and thing not in negated_too:
                 out[f"ko {root} {thing}"] = phrase
     for negation, said, mark in ((_LANG.KO_NONE, _LANG.KO_HAS, "없"), (_LANG.KO_IS_NOT, _LANG.KO_IS, "아니")):
         nouns = {}  # each noun is looked for in the other text once, however often this one negates it
         for m in negation.finditer(text):
             nouns.setdefault(m.group(1), m.group(0).strip())
         for noun, phrase in nouns.items():
-            if not _LANG.KO_ONLY.search(noun) and re.search(rf"(?<![가-힣]){re.escape(noun)}{said}", other):
+            if noun in other and not _LANG.KO_ONLY.search(noun) and re.search(rf"(?<![가-힣]){re.escape(noun)}{said}", other):
                 out[f"ko {noun} {mark}"] = phrase
     return out
 

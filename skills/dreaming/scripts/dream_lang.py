@@ -182,22 +182,27 @@ niet geen nooit niets zonder değil asla nie nigdy żaden tidak bukan belum tanp
 # «마시지 않는다», «마시지 못한다», «마시지 마세요» after the verb, «안 마신다», «못 마신다» before it, «없다» (there is no) and
 # «아니다» (is not) after a noun. «페이지마다» (every page), «머지않아» (soon), «못지않게» (no less than), «없이» (without: a detail,
 # not a claim), «없애다» (remove), «없어지다» (disappear) and «커피 아니면 차» (or) are none.
-KO_NEG_AFTER = re.compile(r"([가-힣]{1,12})지[는도를]?( ?)(?:않|못[하한할함해했]|말(?:고|아|자|라|았|것| 것)|마(?:세요|라|십시오|요|$|(?= )))")
+KO_NEG_AFTER = re.compile(r"([가-힣]{1,12})지[는도를]?( ?)(?:않|못[하한할함합해했]|말(?:고|아|자|라|았|것| 것)|마(?:세요|라|십시오|요|$|(?= )))")
 KO_NOT_A_VERB = frozenset({"머", "못", "마"})  # 머지않아, 못지않게, 마지않다
 KO_NEG_BEFORE = re.compile(r"(?<![가-힣])[안못] ([가-힣]{1,12})")
-KO_NONE = re.compile(r"([가-힣a-z0-9_-]{1,20}?)[이가은는도]? ?없(?!이|[애앤앨앴앱]|어[지진질집졌져])")
+# «운전할 수 없다» is said of driving: a dependent noun (수, 줄, 적) is taken with its verb, and a verb of one syllable with the
+# word before it («수영을 할 수 없다»)
+KO_NONE = re.compile(r"((?:(?<![가-힣])[가-힣]{1,12} [가-힣]|(?<![가-힣])[가-힣]{2,12}) (?:수|줄|적)|[가-힣a-z0-9_-]{1,20}?)"
+                     r"[이가은는도]? ?없(?!이|[애앤앨앴앱]|어[지진질집졌져])")
 KO_IS_NOT = re.compile(r"([가-힣a-z0-9_-]{1,20})[이가은는] ?아(?:니(?!면)|닌|닙|님|녜|냐)")
 KO_NEGATION_ANY = (r"[가-힣]지[는도를]? ?(?:않|못|말|마)|(?<![가-힣])[안못] [가-힣]|없(?!이|[애앤앨앴앱])"
                    r"|[이가은는] ?아[니닌닙님녜냐]")
 # «커피밖에 안 마신다» drinks only coffee, «마실 수밖에 없다» has to, «커피뿐만 아니라» is "not only"
-KO_ONLY = re.compile(r"(?:밖에|뿐(?:만)?이?|만이)$")
+KO_ONLY = re.compile(r"(?:[^창집문방](?<!건물)(?<!회사)(?<!학교)밖에|뿐(?:만)?이?|만이)$")  # «창밖에»: outside the window
 # Where «안» is "inside": «집 안 청소를 한다», «방 안 의자»
 KO_PLACE = re.compile(r"(?:집|방|차|실|관|가방|상자|박스|서랍|냉장고|주머니|병|컵|학교|회사|건물|도시|동네|나라|폴더|창고|가게|역|숲|몸|지갑|통|버스|기차|파일|화면|범위|기간)$")
 # The endings a verb is said with, and the particles after a noun
 KO_ENDING = re.compile(r"(?:는다|습니다|니다|다|어요|아요|여요|요|는|은|던|고|지만|지|으면|면|어서|아서|서|기를|기|어|아|네|죠|게|으며|며|는데|자)$")
 KO_PARTICLE = re.compile(r"(?:[을를이가은는도만에와과]|에서|으로|로)$")
 KO_IS = r"(?:이?다|입니다|이에요|예요|이야|야|임|인|이고|이며)(?![가-힣])"
-KO_HAS = r"[이가은는도을를]?(?: ?(?:있|하|한|해|합)|(?: [가-힣0-9]{1,6}){1,2} 있)"
+# «돈이 있다», «아이가 둘 있다» (up to two words, none of them another subject), «필요하다»; not «돈이 하나도 없다»
+KO_HAS = (r"(?:[이가은는도을를]?(?: ?|(?: (?![^ ]*없)[가-힣0-9]{1,5}(?<![이가은는])){1,2} )있"
+          r"|하[다고며지면여]|한다|한(?![가-힣])|해(?:요|서)?(?![가-힣])|합니|했)")
 
 
 # A modal carries the negated verb: the word after it is negated too.
