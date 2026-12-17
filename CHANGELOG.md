@@ -3,6 +3,16 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.15.0 — 2026-12-17
+
+- **Korean negation in the polarity check** (itpartypattaya/hermes-plugin-holographic#233). «사용자는 커피를 마신다» against
+  «사용자는 커피를 마시지 않는다» shared every word, so the pair was no conflict and a negated message counted as a mention
+  of the fact. Korean negates inside the verb, so an entry in `NEGATION_WORDS` could not tell it: the endings `-지 않다 /
+  못하다 / 말다`, `안 / 못` before a verb, `없다` and `아니다` are read by their own rule, next to the Chinese one, in
+  `conflicts`, in dedupe against memory and rejections, and in the count of mentions. The verb is compared without its
+  ending («마신다», «마셔요», «추워요» of «춥다») and with its object, so «커피를 안 마신다» is no conflict with «커피 대신 차를
+  마신다». Known limit: without a dictionary two short verbs may share a root («걷다» and «걸다»).
+
 ## 3.14.4 — 2026-12-17
 
 - **The consolidation instructions name text the agent can see** (#75). When a memory file is near its limit, the
