@@ -3,6 +3,18 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## Unreleased
+
+- **The consolidation instructions name text the agent can see** (#75). When a memory file is near its limit, the
+  nightly prompt and step 8 of the skill told the agent to copy an entry's exact words from `current_entries`. A
+  successful `memory` call does not return that list, and a failed batch leaves it out on purpose. Both now point at
+  the memory block of the system prompt, where the core puts MEMORY.md and USER.md for a cron session too, and say
+  that it is a snapshot from the start of the run. The rule that an entry is changed only from `full_entry` names this
+  as its exception, and neither calls the limit silent any more: the core refuses an `add` that does not fit with an
+  error. The retry after a failed single change still reads
+  `current_entries`: there the error does carry it. The gate's payload is unchanged. Re-run `install_cron.py` to
+  update the prompt of an existing job; an edited prompt is left alone, as before.
+
 ## 3.14.3 — 2026-12-14
 
 - **The loss guard no longer takes an offload to a skill or a note for a loss** (#73). The nightly pass works

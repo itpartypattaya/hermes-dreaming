@@ -147,7 +147,8 @@ in each of them (`references/scoring.md`, "Every language").
      paragraph), so carry over everything worth keeping from `full_entry`. Never pass this anchor
      to `patch` together with the whole new entry: the entry would be spliced into itself.
 
-   Change an entry only when `nearest_entry` is the same subject and carries `full_entry`. If a
+   Change an entry only when `nearest_entry` is the same subject and carries `full_entry`; making room in a
+   file near its limit (step 8) is the one exception. If a
    single change fails, copy an exact span from the error's `current_entries` (or
    `closest_entries`), retry **once**, then stop and report. A failed **batch** is different: it answers without
    `current_entries` on purpose (the inventory it would echo is what the consolidation was
@@ -353,10 +354,12 @@ in each of them (`references/scoring.md`, "Every language").
      One line back. Approving to send is not confirming the fact is true: no `fact_feedback` for it. The owner takes
      an answer back ("I did not mean none", "send those after all") → `fact_bridge undo {batch_id}`: the batch's
      "none", "all but", "never such" and what you kept back are lifted and its facts wait again (an approval to send is not undone here).
-8. **Memory pressure.** The char limit gates writes silently. Tidy the named file: merge close
-   entries in one `operations[]` call (`patch` one, span copied verbatim from `current_entries`,
+8. **Memory pressure.** An `add` that does not fit the char limit is refused. Tidy the named file: merge close
+   entries in one `operations[]` call (`patch` one, span copied verbatim from the memory block of your system prompt,
    `remove` the others), drop entries that
-   only restate the system prompt (routing tables, persona rules, skill triggers). Keep what exists
+   only restate the rest of the system prompt (routing tables, persona rules, skill triggers). `MEMORY.md` and
+   `USER.md` have a block each, with their entries as the run began; a successful call does not list them. For an entry you changed tonight copy
+   the text you wrote, and never touch an entry you cannot read. Keep what exists
    nowhere else — ids, agreements, standing permissions; in doubt, merge rather than delete. Report
    the numbers: `🧹 memory 92% → 64%, merged 12 entries`. After a manual cleanup put the dropped
    facts on the reject list in one go, then check `--list` and `--undo` anything unrelated:
