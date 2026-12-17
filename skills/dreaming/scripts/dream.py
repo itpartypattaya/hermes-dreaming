@@ -2707,14 +2707,13 @@ def _ko_flips(text, other):
             if root in theirs and thing not in theirs_negated.get(root, ()) and (
                     thing in theirs[root] if both_ways else thing in other):
                 out[f"ko {root} {thing}"] = phrase
-    for m in _LANG.KO_NONE.finditer(text):
-        noun = m.group(1)
-        if not _LANG.KO_ONLY.search(noun) and re.search(rf"(?<![가-힣]){re.escape(noun)}{_LANG.KO_HAS}", other):
-            out[f"ko {noun} 없"] = m.group(0).strip()
-    for m in _LANG.KO_IS_NOT.finditer(text):
-        noun = m.group(1)
-        if not _LANG.KO_ONLY.search(noun) and re.search(rf"(?<![가-힣]){re.escape(noun)}{_LANG.KO_IS}", other):
-            out[f"ko {noun} 아니"] = m.group(0).strip()
+    for negation, said, mark in ((_LANG.KO_NONE, _LANG.KO_HAS, "없"), (_LANG.KO_IS_NOT, _LANG.KO_IS, "아니")):
+        nouns = {}  # each noun is looked for in the other text once, however often this one negates it
+        for m in negation.finditer(text):
+            nouns.setdefault(m.group(1), m.group(0).strip())
+        for noun, phrase in nouns.items():
+            if not _LANG.KO_ONLY.search(noun) and re.search(rf"(?<![가-힣]){re.escape(noun)}{said}", other):
+                out[f"ko {noun} {mark}"] = phrase
     return out
 
 
