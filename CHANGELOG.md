@@ -3,6 +3,22 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.15.1 — 2026-12-17
+
+Fixes from a review of 3.14.4 and 3.15.0, and the README and diagrams brought up to date.
+
+- **The screen of holographic 0.54.1**: a password is told however its letters are written. Text in Unicode NFD (macOS file
+  names, some PDFs) holds "é" as "e" and an accent, and a Hangul syllable as its parts; `contraseña: …`, `clé API: …` or
+  `비밀번호: …` written so passed the screen and could be shown in the report or offered for memory.
+- **Korean polarity**: what is denied of one thing is no longer taken as denied of another. «서울에 안 산다» against «부산에 산다»,
+  «영어 공부해요» against «일본어 공부하지 않아요», «운동을 포기하지 못한다» against «운동을 한다» and «번역이 필요없다» against «사전이 필요하다»
+  shared the person or the light verb and were reported as conflicts; so were a friend's «자동차가 없는 친구» and «안 마신
+  친구», a condition («안 먹으면») and a state that is over («있었지만 지금은 없다»).
+- ... and opposites that were missed are found: «먹는다» / «먹을 수 없다», «노션을 사용해요» / «노션 사용하지 않아요», «돈이 있어요» / «돈이 하나도
+  없어요», «됩니다» / «안 돼요», «고기를 먹어요» / «저도 고기 안 먹어요». Such a message counted as a mention of the fact it denies.
+- README and diagrams describe 3.14.4 and 3.15.0: the provider key of the cloud judge, the count of facts that wait on the
+  bridge, a full memory file that refuses a write with an error.
+
 ## 3.15.0 — 2026-12-17
 
 - **Korean negation in the polarity check** (itpartypattaya/hermes-plugin-holographic#233). «사용자는 커피를 마신다» against

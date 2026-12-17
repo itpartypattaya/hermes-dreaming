@@ -200,7 +200,7 @@ KO_NEG_BEFORE = re.compile(r"(?<![가-힣])(?:[안못] |못(?=[하한할함합�
 # «운전할 수 없다» is said of driving: a dependent noun (수, 줄, 적) is taken with its verb, and a verb of one syllable with the
 # word before it («수영을 할 수 없다»)
 KO_NONE = re.compile(r"((?:(?<![가-힣])[가-힣]{1,12} [가-힣]|(?<![가-힣])[가-힣]{2,12}) (?:수|줄|적)|[가-힣a-z0-9_-]{1,20}?)"
-                     r"[이가은는도]? ?없(?!이|[애앤앨앴앱]|어[지진질집졌져])")
+                     r"[이가은는도]?(?: (?:하나도|조금도|전혀|아예|거의|별로|아직|지금|이제|더))? ?없(?!이|[애앤앨앴앱]|어[지진질집졌져])")
 KO_IS_NOT = re.compile(r"([가-힣a-z0-9_-]{1,20})[이가은는] ?아(?:니(?!면)|닌|닙|님|녜|냐)")
 KO_NEGATION_ANY = (r"[가-힣]지[는도를]? ?(?:않|못|말|마)|(?<![가-힣])[안못] [가-힣]|없(?!이|[애앤앨앴앱])"
                    r"|[이가은는] ?아[니닌닙님녜냐]|(?<![가-힣])못[하한할함합해했]|(?<![가-힣])[안못](?:마|먹|가|간|갑|하|해|합|한)")
@@ -213,9 +213,17 @@ KO_ENDING = re.compile(r"(?:는다|습니다|니다|다|어요|아요|여요|요
 # A verb that says something of its own: not one that describes the next word («커피를 마시는 사람»), but «마시는 편이다», «마시는 것»
 KO_DESCRIBES = re.compile(r"(?:[는은던]|[^가-힣])$")
 KO_THE_FACT_THAT = ("편", "것", "걸", "게", "건", "거")
-# The word after a negated verb it describes: «커피를 안 마시는 친구» is said of the friend, «안 마시는 편이다», «안 마시는
-# 사람이다» and «마시지 않은 지 오래됐다» of the one the sentence is about
-KO_DESCRIBED = re.compile(r"[가-힣]*(?<=[는은던]) (?!(?:편|것|걸|게|건|거)|지(?![가-힣])|[가-힣]+(?:이다|입니다|이에요|예요|이야|임)(?![가-힣]))[가-힣]")
+# The word after a negated verb it describes: «커피를 안 마시는 친구», «커피를 안 마신 친구» and «차가 없는 친구» are said of the friend,
+# «안 마시는 편이다», «안 마시는 사람이다» and «마시지 않은 지 오래됐다» of the one the sentence is about. Such a form ends in ㄴ or 던; so do
+# «-지만» (but), «-면» (if) and «-어선», which describe nothing
+_KO_ADNOMINAL = "던" + "".join(chr(c) for c in range(0xAC04, 0xD7A4, 28) if chr(c) not in "만면선")
+KO_DESCRIBED = re.compile(rf"[가-힣]*(?<=[{_KO_ADNOMINAL}]) (?!(?:편|것|걸|게|건|거)|지(?![가-힣])|[가-힣]+(?:이다|입니다|이에요|예요|이야|임)(?![가-힣]))[가-힣]")
+# Words that say how or when, not of what: «커피를 매일 마신다»
+KO_ADVERBS = frozenset("""정말 정말로 진짜 아주 매우 너무 무척 별로 전혀 거의 자주 가끔 항상 늘 언제나 매일 매주 보통 주로 대개 요즘 지금 이제 아직 더 덜 잘 많이
+조금 좀 꼭 절대 절대로 오늘 어제 내일 원래 다시 또 다 안 못 그냥 하나 이미 벌써""".split())
+# The one who speaks or is spoken of, without the particle: «사용자는», «저는», «제가», «저도»
+KO_PERSON = frozenset("사용자 저 나 제 내 우리 저희".split())
+KO_SPEAKER = frozenset("저 나 제 내".split())  # in a message, the one a fact calls «사용자»
 # «커피 대신 차를», «커피 말고 차를»: the word before is what is not meant
 KO_INSTEAD = ("대신", "대신에", "말고")
 KO_PARTICLE = re.compile(r"(?:[을를이가은는도만에와과]|에서|으로|로)$")
