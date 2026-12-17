@@ -14,8 +14,8 @@ Nightly, deterministic **memory consolidation ("dreaming")** for
 [Hermes Agent](https://github.com/NousResearch/hermes-agent), in the spirit of OpenClaw dreaming.
 
 An agent's memory goes wrong in two quiet ways: useful facts never make it into durable memory, and
-durable memory fills up with stale or duplicated entries until the char limit silently stops all
-writes. Every night a Python script looks at what the agent knows and what people actually said, and
+durable memory fills up with stale or duplicated entries until a write no longer fits the
+char limit. Every night a Python script looks at what the agent knows and what people actually said, and
 wakes the agent only when there is something to decide. The rules call no LLM and the script never writes
 memory; the agent applies its proposals through the regular `memory` tool and reports in a few lines. An
 optional cloud judge, off by default, can second-guess the rules' mention count — see
@@ -47,7 +47,9 @@ and the forget sweep beside it](docs/overview.png)
 - **Corroboration from real conversations.** A fact counts only if humans mention it on distinct
   days. Cron prompts, compaction banners, URLs, untrusted chats and the agent's own threads never
   corroborate anything. Works in the languages the holographic store reads: Chinese, Japanese,
-  Korean and Thai are compared by character n-grams, Latin languages by stems without diacritics.
+  Korean and Thai are compared by character n-grams, Latin languages by stems without diacritics. A message
+  that says the opposite does not count as a mention of the fact; Korean, where "not" is often inside the verb, is
+  read by rules of its own (3.15.0).
 - **Scoring** with the OpenClaw weights (relevance, frequency, diversity, recency, consolidation,
   richness) plus a corroboration gate.
 - **Matching against memory.** Exact, declarative alias rules and stemmed containment in three
@@ -60,8 +62,8 @@ and the forget sweep beside it](docs/overview.png)
   language), which the provider applies only to what it stores and recalls next — dated events expire (dates
   and event words in 15 languages, from «14 de noviembre» to 11月14日), near-identical facts in the store reach the agent once.
 - **A wake gate.** On a quiet night the cron job prints `{"wakeAgent": false}` and the model never
-  starts. A memory file close to its char limit counts as work (`memory_pressure`) — the limit gates
-  writes silently, so otherwise nobody notices until facts stop being recorded.
+  starts. A memory file close to its char limit counts as work (`memory_pressure`) — the core
+  refuses a write that does not fit, so otherwise facts stop being recorded until someone reads the error.
 - **A loss guard.** If a large share of memory disappears overnight, or a long entry loses half of itself, the
   next report says so and names the entries that are gone. An entry the agent compressed, reworded, merged into
   another one or split in two is not a loss: its words and numbers are still in the entries it wrote. Neither is
@@ -711,7 +713,7 @@ behaviour against `SKILL.md` with skill-creator; CI does not run them. Issues an
 - **Text, not ids.** SQLite reuses ids; state is keyed by a text fingerprint, so a re-extracted fact
   is recognised.
 - **Zero writes is a success.** A night is capped at 6 memory changes, and an entry is changed only
-  with text the script hands over verbatim.
+  with verbatim text: what the script hands over or, in a file near its limit, the memory block of the system prompt.
 - Borrowed ideas: OpenClaw (phases, weights, gates, loss fraction, explain), mem0 (nearest entry →
   update instead of append), Graphiti (supersession as a flag), Generative Agents (evidence
   citations), MemoryBank (decay by strength).

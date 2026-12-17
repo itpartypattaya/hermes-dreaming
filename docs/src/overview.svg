@@ -90,7 +90,7 @@
   <text x="455" y="410" class="name" text-anchor="middle">sections · cool down</text>
   <text x="455" y="427" class="sub" text-anchor="middle">promotions · conflicts · decays</text>
   <text x="455" y="440" class="sub" text-anchor="middle">confirm · keywords · trust feedback</text>
-  <text x="455" y="453" class="sub" text-anchor="middle">rejects · expiry · cooldowns</text>
+  <text x="455" y="453" class="sub" text-anchor="middle">rejects · expiry · bridge count</text>
 
   <rect x="340" y="482" width="230" height="52" rx="6" fill="#0f172a"/>
   <rect x="340" y="482" width="230" height="52" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
@@ -143,7 +143,7 @@
   <rect x="890" y="380" width="270" height="56" rx="6" fill="#0f172a"/>
   <rect x="890" y="380" width="270" height="56" rx="6" fill="rgba(76,29,149,0.4)" stroke="#a78bfa" stroke-width="1.5"/>
   <text x="1025" y="402" class="name" text-anchor="middle">MEMORY.md · USER.md</text>
-  <text x="1025" y="419" class="sub" text-anchor="middle">add · replace with a verbatim anchor</text>
+  <text x="1025" y="419" class="sub" text-anchor="middle">add · patch by a verbatim span · remove</text>
   <line x1="840" y1="430" x2="888" y2="414" stroke="#60a5fa" stroke-width="1.2" marker-end="url(#a-blue)"/>
   <text x="848" y="442" class="tiny">writes</text>
 
@@ -176,4 +176,5 @@
   <rect x="890" y="242" width="10" height="10" rx="2" fill="rgba(30,41,59,0.5)" stroke="#94a3b8"/><text x="908" y="251" class="tiny">no-op</text>
 
   <text x="40" y="696" class="foot">no network by default (the optional cloud judge has its own diagram) · the scripts never write memory or facts — the agent does, through its tools</text>
+  <text x="40" y="711" class="foot">bridge count: with holographic's fact bridge, how many facts wait for the owner's word to go to their PC; the pass keeps counts, never their text</text>
 </svg>

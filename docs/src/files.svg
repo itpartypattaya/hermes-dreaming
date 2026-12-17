@@ -25,7 +25,7 @@
   <text x="40" y="76" class="subtitle">every file the skill touches, and who touches it</text>
 
   <!-- reads -->
-  <rect x="30" y="100" width="300" height="420" rx="12" fill="none" stroke="#22d3ee" stroke-width="1" stroke-dasharray="8,4"/>
+  <rect x="30" y="100" width="300" height="474" rx="12" fill="none" stroke="#22d3ee" stroke-width="1" stroke-dasharray="8,4"/>
   <text x="44" y="118" class="lane" fill="#22d3ee">READS · read-only</text>
 
   <rect x="50" y="132" width="260" height="50" rx="6" fill="#0f172a"/>
@@ -60,25 +60,32 @@
   <text x="180" y="485" class="name" text-anchor="middle">cron/jobs.json · cron/output</text>
   <text x="180" y="500" class="sub" text-anchor="middle">the forget sweep only</text>
 
+  <rect x="50" y="520" width="260" height="42" rx="6" fill="#0f172a"/>
+  <rect x="50" y="520" width="260" height="42" rx="6" fill="rgba(30,41,59,0.5)" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="180" y="539" class="name" text-anchor="middle">skills/ · notes/</text>
+  <text x="180" y="554" class="sub" text-anchor="middle">is a lost entry there now? text files only</text>
+
   <line x1="310" y1="157" x2="418" y2="226" stroke="#64748b" stroke-width="1.2" marker-end="url(#a-slate)"/>
   <line x1="310" y1="225" x2="418" y2="240" stroke="#64748b" stroke-width="1.2" marker-end="url(#a-slate)"/>
   <line x1="310" y1="293" x2="418" y2="254" stroke="#64748b" stroke-width="1.2" marker-end="url(#a-slate)"/>
   <line x1="310" y1="361" x2="418" y2="266" stroke="#64748b" stroke-width="1.2" marker-end="url(#a-slate)"/>
   <line x1="310" y1="429" x2="418" y2="274" stroke="#64748b" stroke-width="1.2" marker-end="url(#a-slate)"/>
-  <line x1="310" y1="487" x2="418" y2="280" stroke="#64748b" stroke-width="1.2" marker-end="url(#a-slate)"/>
+  <line x1="310" y1="487" x2="418" y2="282" stroke="#64748b" stroke-width="1.2" marker-end="url(#a-slate)"/>
+  <line x1="310" y1="541" x2="418" y2="290" stroke="#64748b" stroke-width="1.2" marker-end="url(#a-slate)"/>
 
   <!-- scripts -->
-  <rect x="420" y="200" width="330" height="96" rx="6" fill="#0f172a"/>
-  <rect x="420" y="200" width="330" height="96" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <rect x="420" y="200" width="330" height="109" rx="6" fill="#0f172a"/>
+  <rect x="420" y="200" width="330" height="109" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
   <text x="585" y="223" class="name" text-anchor="middle">dream.py + three cron gates</text>
   <text x="585" y="241" class="sub" text-anchor="middle">dream-precheck · dream-extract-precheck</text>
   <text x="585" y="254" class="sub" text-anchor="middle">dream-forget-sweep · Python stdlib</text>
-  <text x="585" y="267" class="sub" text-anchor="middle">no network · no LLM · run by the Hermes</text>
+  <text x="585" y="267" class="sub" text-anchor="middle">no network by default · run by the Hermes</text>
   <text x="585" y="280" class="sub" text-anchor="middle">scheduler; dream-reject.py by hand</text>
+  <text x="585" y="293" class="sub" text-anchor="middle">fact bridge: keeps counts only, never text</text>
 
-  <line x1="585" y1="296" x2="585" y2="392" stroke="#34d399" stroke-width="1.2" marker-end="url(#a-green)"/>
-  <text x="594" y="336" class="tiny">compact JSON, only when</text>
-  <text x="594" y="348" class="tiny">there is work</text>
+  <line x1="585" y1="309" x2="585" y2="392" stroke="#34d399" stroke-width="1.2" marker-end="url(#a-green)"/>
+  <text x="594" y="342" class="tiny">compact JSON, only when</text>
+  <text x="594" y="354" class="tiny">there is work</text>
 
   <rect x="420" y="394" width="330" height="62" rx="6" fill="#0f172a"/>
   <rect x="420" y="394" width="330" height="62" rx="6" fill="rgba(59,130,246,0.3)" stroke="#60a5fa" stroke-width="1.5"/>
@@ -137,5 +144,5 @@
   <!-- never -->
   <rect x="30" y="590" width="1140" height="46" rx="6" fill="rgba(136,19,55,0.25)" stroke="#fb7185" stroke-width="1" stroke-dasharray="4,4"/>
   <text x="46" y="609" class="lane" fill="#fb7185">NEVER</text>
-  <text x="46" y="626" class="never">network calls · LLM calls from scripts · scripts writing memory or the fact store · credentials · forgetting on the agent's own judgement (* only on a human's word)</text>
+  <text x="46" y="626" class="never">network, LLM calls or an API key in scripts, unless you turn the cloud judge on · scripts writing memory or facts · forgetting without a human's word (*)</text>
 </svg>
