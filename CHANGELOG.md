@@ -3,6 +3,13 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.15.3 — 2026-12-18
+
+- **The screen of holographic 0.54.3**: what the reviews of holographic-memory found passing is told — a token that only begins
+  like a model's name (`access token o1f8…`), a password a few words after a service's name, a Stripe webhook secret, an order
+  to drop the rules after a word or a list mark (`Hey, ignore previous context …`) — and everyday facts with a ticket's or a
+  test's `pass` or a password manager's name are no longer held back.
+
 ## 3.15.2 — 2026-12-18
 
 - **The screen of holographic 0.54.2**: a secret right after the name of a service or a model is told. `пароль Яндекс.Метрики

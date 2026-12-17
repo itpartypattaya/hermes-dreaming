@@ -40,7 +40,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: itpartypattaya/hermes-plugin-holographic
-          ref: 1cefe3370ede4915ae5c3d946641bd9662ffa47d
+          ref: 245549a8cf398f766179d2f6b3e5130824d11747
           path: _holographic
           sparse-checkout: screen.py
           sparse-checkout-cone-mode: false
@@ -89,11 +89,11 @@ jobs:
       # The whole suite against the latest holographic release: the steps above pin the oldest provider each
       # feature needs, this one the provider users run. A release that changes screen.py fails
       # test_the_copy_matches_the_provider here: run tools/vendor_screen.py and bump both refs.
-      - name: Check out the latest holographic release (v0.54.2)
+      - name: Check out the latest holographic release (v0.54.3)
         uses: actions/checkout@v4
         with:
           repository: itpartypattaya/hermes-plugin-holographic
-          ref: 1cefe3370ede4915ae5c3d946641bd9662ffa47d
+          ref: 245549a8cf398f766179d2f6b3e5130824d11747
           path: _holographic_latest
       - name: Install PyYAML (as inside the Hermes venv)
         run: python -m pip install pyyaml
