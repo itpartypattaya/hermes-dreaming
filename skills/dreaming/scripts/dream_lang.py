@@ -213,14 +213,17 @@ KO_ENDING = re.compile(r"(?:는다|습니다|니다|다|어요|아요|여요|요
 # A verb that says something of its own: not one that describes the next word («커피를 마시는 사람»), but «마시는 편이다», «마시는 것»
 KO_DESCRIBES = re.compile(r"(?:[는은던]|[^가-힣])$")
 KO_THE_FACT_THAT = ("편", "것", "걸", "게", "건", "거")
+# The word after a negated verb it describes: «커피를 안 마시는 친구» is said of the friend, «안 마시는 편이다», «안 마시는
+# 사람이다» and «마시지 않은 지 오래됐다» of the one the sentence is about
+KO_DESCRIBED = re.compile(r"[가-힣]*(?<=[는은던]) (?!(?:편|것|걸|게|건|거)|지(?![가-힣])|[가-힣]+(?:이다|입니다|이에요|예요|이야|임)(?![가-힣]))[가-힣]")
 # «커피 대신 차를», «커피 말고 차를»: the word before is what is not meant
 KO_INSTEAD = ("대신", "대신에", "말고")
 KO_PARTICLE = re.compile(r"(?:[을를이가은는도만에와과]|에서|으로|로)$")
 KO_IS = r"(?:이?다|입니다|이에요|예요|이야|야|임|이고|이며)(?![가-힣])"
 # «돈이 있다», «아이가 둘 있다» (up to two words, none of them another subject); not «돈이 하나도 없다». «필요없다» is the opposite
-# of «필요하다»
-KO_HAS = (r"(?:[이가은는도을를]?(?: ?|(?: (?![^ ]*없)[가-힣0-9]{1,5}(?<![이가은는])){1,2} )있"
-          r"|(?<=필요)[이가은는]? ?(?:하[다고며지면여]|한|해|합니|했))")
+# of «필요하다». «있지 않다» and «필요하지 않다» say what «없다» says
+KO_HAS = (r"(?:[이가은는도을를]?(?: ?|(?: (?![^ ]*없)[가-힣0-9]{1,5}(?<![이가은는])){1,2} )있(?!지[는도를]? ?(?:않|못|말|마))"
+          r"|(?<=필요)[이가은는]? ?(?:하(?:[다고며면여]|지(?![는도를]? ?(?:않|못|말|마)))|한|해|합니|했))")
 
 
 # A modal carries the negated verb: the word after it is negated too.

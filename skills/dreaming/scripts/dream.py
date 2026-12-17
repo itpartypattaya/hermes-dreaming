@@ -2690,7 +2690,9 @@ def _ko_said(text):
     *text*, normalized: the verb's root (_ko_root) with what it is said of (_ko_object)."""
     plain, negated, taken = {}, {}, set()
 
-    def negate(form, at, phrase):
+    def negate(form, at, phrase, end):
+        if _LANG.KO_DESCRIBED.match(text, end):
+            return  # said of the next word: «커피를 안 마시는 친구»
         stem = _ko_stem(form)
         root, thing = _ko_doing(stem, _ko_object(text, at)) if stem else (_ko_root(form), _ko_object(text, at))
         if stem and root == "하":
@@ -2703,7 +2705,7 @@ def _ko_said(text):
         taken.add(m.start(1))
         if not _LANG.KO_NOT_A_VERB.search(m.group(1)) and not _LANG.KO_ONLY.search(_ko_before(text, m.start(1))) and (
                 m.group(2) or not text[m.start(1):m.end() + 1].endswith("지마다")):
-            negate(m.group(1) + "지", m.start(1), m.group(0).strip())
+            negate(m.group(1) + "지", m.start(1), m.group(0).strip(), m.end())
     for m in _LANG.KO_NEG_BEFORE.finditer(text):
         taken.add(m.start() if m.group(0)[1] != " " else m.start(1))
         before = _ko_before(text, m.start())
@@ -2712,11 +2714,11 @@ def _ko_said(text):
         if m.group(1).endswith("면") and _LANG.KO_MUST_AFTER.match(text, m.end()):
             taken.discard(m.start(1))  # «안 먹으면 안 된다»: has to
             continue
-        negate(m.group(1), m.start(), m.group(0))
+        negate(m.group(1), m.start(), m.group(0), m.end() - 1)
     for m in _LANG.KO_CANNOT.finditer(text):
         if (ord(m.group(1)[-1]) - 0xAC00) % 28 == 8:
             taken.add(m.start(1))
-            negate(m.group(1), m.start(1), m.group(0))
+            negate(m.group(1), m.start(1), m.group(0), m.end())
     words = list(_KO_WORD_RE.finditer(text))
     for k, m in enumerate(words):
         form = m.group(0)
