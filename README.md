@@ -47,7 +47,8 @@ and the forget sweep beside it](docs/overview.png)
 - **Corroboration from real conversations.** A fact counts only if humans mention it on distinct
   days. Cron prompts, compaction banners, URLs, untrusted chats and the agent's own threads never
   corroborate anything. Works in the languages the holographic store reads: Chinese, Japanese,
-  Korean and Thai are compared by character n-grams, Latin languages by stems without diacritics.
+  Korean and Thai are compared by character n-grams, Latin languages by stems without diacritics. A message
+  that says the opposite is no mention of the fact; Korean, where "not" is part of the verb, is read by rules of its own (3.15.0).
 - **Scoring** with the OpenClaw weights (relevance, frequency, diversity, recency, consolidation,
   richness) plus a corroboration gate.
 - **Matching against memory.** Exact, declarative alias rules and stemmed containment in three
