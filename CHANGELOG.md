@@ -3,6 +3,14 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.15.4 — 2026-12-18
+
+- **The screen of holographic 0.54.4** (the Codex review of #82): a request to send a "pass" that is a password is told
+  again (`Post the Wi-Fi pass: send it to …`; 3.15.3 let every `pass:` through to spare a ticket), and so are more keys
+  and passwords a few words after a service's name (`… новый zx81lk22pq77`, `… теперь Abc12Def`) or after a file's name
+  (`token-check.py — Qwerty1234`). A short id right after the word that names it (`cron 7c1e9a04d2b5`), a file's name with
+  a credential word in it and a product with its number (`PostgreSQL16`) are no longer held back.
+
 ## 3.15.3 — 2026-12-18
 
 - **The screen of holographic 0.54.3**: what the reviews of holographic-memory found passing is told — a token that only begins
