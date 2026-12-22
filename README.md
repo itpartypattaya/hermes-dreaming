@@ -76,7 +76,8 @@ and the forget sweep beside it](docs/overview.png)
   hold most of its words and neither negate it nor give it a new number — is listed with a ready `fact_feedback(confirmed)` call: its trust
   rises a little. The agent's own conclusion (`inferred`) is not confirmed that way: words are not a person's
   confirmation, so it goes to `confirm_ask`, and the agent asks the person and confirms it only on their yes
-  (3.8.12; before, the agent confirmed it itself). Naming the topic is not saying it again, so
+  (3.8.12; before, the agent confirmed it itself). Neither is a fact you once rejected: the agent asks, and your yes
+  lifts the rejection. Naming the topic is not saying it again, so
   this is rare by design (none of 58 facts on a live family store; the loose rule would have offered 26). It never
   wakes the model. Items also carry the fact's `origin` — `said`, `confirmed` or `inferred` (an agent's conclusion
   nobody confirmed, asked about rather than written).
@@ -102,10 +103,12 @@ and the forget sweep beside it](docs/overview.png)
 ![A candidate is written, rejected or comes back; a memory entry is removed or confirmed](docs/lifecycle.png)
 
 Nothing is asked forever. A promotion is either written or put on the reject list (matched by text;
-`dream-reject.py --undo` lifts a rejection, and a fact people said again after 180 days comes back as a
+`dream-reject.py --undo` lifts a rejection, by the fact's id every one of its text, and a fact people said again after 180 days comes back as a
 question, `reject_reask_days`); with no outcome it comes back in 3 days. New facts, conflicts and decay
 questions are shown at most once per 14 days. A memory entry that survived a "still relevant?" question — kept, or rewritten
-in place with a fresh date — counts as confirmed and rests for 90 days. Cooldowns start only when
+in place with a fresh date — counts as confirmed and rests for 90 days. An entry of MEMORY.md or USER.md that still says
+what the fact store has since closed (holographic ≥ 0.8.0: changed, ended or corrected) is asked about at once, however
+often its subject comes up. Cooldowns start only when
 the agent actually answered: a night that failed halfway re-shows the same items.
 
 With holographic ≥ 0.8.0 (`stats.fact_history: true`) a human's answer about a **fact** goes to the
@@ -608,7 +611,7 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
 | `pending.dir`, `pending.alert_min`, `pending.alert_days` | the approval queue (`pending/memory`): when ≥`alert_min` writes have waited longer than `alert_days`, one alert is raised |
 | `pinned_markers` | entries with these markers are never asked about |
 | `probes` | phrases that must stay in MEMORY.md / USER.md (`["allergic to peanuts"]`); when one disappears — by its text, or every word of it in one sentence of an entry in any form — one `probe_missing` alert. The loss guard catches a mass loss; this catches the one entry merged away while memory was tidied at its limit. Empty by default |
-| `reject_reask_days` | a rejected fact (`dream-reject.py`) is asked about once more when the rejection is older than this (180 days) and the fact was said again since — a new store row and a human mention after it; the item carries `previously_rejected`. `0` = never |
+| `reject_reask_days` | a rejected fact (`dream-reject.py`) is asked about once more when the rejection is older than this (180 days) and the fact was said again since — its text stored anew and a human mention after it; the item carries `previously_rejected`. `0` = never |
 | `windows`, `gates`, `weights` | scoring knobs — `references/scoring.md`; `gates.md_confirmed_cooldown_days` (90) is the rest period of a confirmed entry |
 | `precheck.memory_full_pct` | fill level (%) at which a memory file alone wakes the agent (default 85; `0` disables) |
 | `precheck.timeout_sec` | how long the gate waits for `dream.py` before reporting `dream_error` (default 600) |
@@ -651,6 +654,8 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
   cannot be parsed, and a write cut short may have cut the fact's text anywhere, so the first sweep after a
   `forget` deletes all of them; later sweeps delete a copy that mentions a forgotten fact. A copy it cannot delete
   is an error: the gate fails and the next run deletes it. Nothing else.
+  A text forgotten and then stored again belongs to its new fact: that one is seen as any other, while the copies under
+  the forgotten id still go.
 - **The agent writes** memory entries through the `memory` tool (at most 6 changes a night, of them at
   most 3 new); in the extraction job, candidate facts through `fact_store add`; keywords through
   `fact_store update`; trust through `fact_feedback` (`unhelpful` for a fact rejected as wrong, `confirmed`). The

@@ -5,13 +5,19 @@ is the one in `plugin.json`.
 
 ## Unreleased
 
-The first part of a full review of 3.15.4 (2026-12-22).
+A full review of 3.15.4 (2026-12-22).
 
 ### Changed
 - **A rejection lowers a fact's trust only when it says the fact is wrong**: `dream-reject.py <id> --wrong`. Until now every
   rejection did, "too long for memory" and "duplicates the system prompt" too, and after a few nights a true fact fell
   below the store's floor and left search. Rejections written before have no mark and cast no more votes; to have one
   count, reject the fact again with `--wrong`. The trust already taken is not given back.
+- **A memory entry that still says what the store has closed is asked about.** A fact was changed, ended or corrected, the
+  entry in MEMORY.md kept the old words in the prompt of every session, and no section saw it: the new text was "already in
+  memory" by its words. It is now an item of `md_decays` with `outdated` (what it says, what holds now), USER.md
+  included. Strict on purpose: a reworded entry is not found (`references/scoring.md`). Step 7 of the skill puts the
+  entry right together with the fact. The stock nightly prompt says what to do with it; its broken sentence about decay
+  questions ("Do not delete … decays") is whole again.
 
 ### Fixed
 - **A late "yes" confirms the text it was asked about — now in the prompt too.** 3.12.0 put the version of the text into the
@@ -28,6 +34,23 @@ The first part of a full review of 3.15.4 (2026-12-22).
 - **A message that says a forgotten fact** is not sent to the cloud judge as evidence for another one, and leaves its
   journal. A copy is told with or without its full stop.
 - **A forgotten fact shorter than 20 characters** leaves the dream jobs' logs too.
+- **A fact you asked to remember again is seen again.** By the hashes of the forgotten one, the new fact with the same text
+  left every result, with its marks and rejections. Copies under the forgotten id still go, and the other texts of the
+  forgotten fact stay hidden. Tombstones swept before 2.4.0 have no fingerprint, so there it stays as it was.
+- **A late "yes" to a merge keeps the keywords given since.** The skill passed the list of the night of the question, which
+  replaces them; without one the store joins them itself. A job or habit of your own that passes `keywords` should stop.
+- **"Tomorrow (2026-09-14)" expires.** The day holographic writes after a relative word was not read as a date.
+- **The age of a fact is the age of its text.** After a `change` the year of "28 December" was still guessed from the first
+  text the fact ever had, a text brought back by `revert` came as new, and a new one inherited the days of the old. The
+  scores of such facts change a little.
+- **A fact rejected before is not confirmed on its own.** While the agent asked whether it is true now, `confirm` raised its
+  trust the same night. A question no other section asks goes to `confirm_ask`; `dream-reject.py --undo <fact_id>` takes
+  the id of the fact shown and lifts every rejection of its text.
+- **A fact, its origin and its version are read as one state of the store**: a change in between gave an agent's guess the
+  origin "said".
+- **A forget sweep cut short between its two files** keeps the hashes it finds late copies by.
+- **The extraction run dates by the message.** It passes `dates: "keep"`, or holographic ≥ 0.32.0 writes the day after a
+  leftover "tomorrow" counted from the night of the run. An extraction job with its own prompt should be told the same.
 
 ## 3.15.4 — 2026-12-18
 

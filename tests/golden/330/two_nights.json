@@ -53,17 +53,6 @@
      "days": 3,
      "fact_id": 6,
      "fingerprint": "8c907e0bf36bd15e"
-    },
-    {
-     "call": {
-      "action": "confirmed",
-      "fact_id": 9,
-      "tool": "fact_feedback"
-     },
-     "content": "Клуб переезжает в новый зал на улице Садовой.",
-     "days": 2,
-     "fact_id": 9,
-     "fingerprint": "7c1345cd57c01e23"
     }
    ],
    "confirm_ask": [],
@@ -522,7 +511,7 @@
    ],
    "stats": {
     "alerts": 0,
-    "confirm": 4,
+    "confirm": 3,
     "confirm_ask": 0,
     "conflicts": 1,
     "conflicts_suppressed": 0,
@@ -622,8 +611,7 @@
       "confirm": [
        "26a0c5b86d902548",
        "65723a0a26a83b52",
-       "8c907e0bf36bd15e",
-       "7c1345cd57c01e23"
+       "8c907e0bf36bd15e"
       ],
       "confirm_ask": [],
       "conflicts": [
@@ -658,10 +646,6 @@
      "65723a0a26a83b52": {
       "at": "2026-10-20T05:00:00+00:00",
       "fact_id": 5
-     },
-     "7c1345cd57c01e23": {
-      "at": "2026-10-20T05:00:00+00:00",
-      "fact_id": 9
      },
      "8c907e0bf36bd15e": {
       "at": "2026-10-20T05:00:00+00:00",
@@ -1102,10 +1086,6 @@
      "65723a0a26a83b52": {
       "at": "2026-10-20T05:00:00+00:00",
       "fact_id": 5
-     },
-     "7c1345cd57c01e23": {
-      "at": "2026-10-20T05:00:00+00:00",
-      "fact_id": 9
      },
      "8c907e0bf36bd15e": {
       "at": "2026-10-20T05:00:00+00:00",

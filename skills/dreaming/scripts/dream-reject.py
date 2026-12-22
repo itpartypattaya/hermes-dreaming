@@ -159,7 +159,8 @@ def main(argv=None):
                     help="the Hermes home the dream ran with (default $HERMES_HOME or ~/.hermes): its "
                          "config, fact store, report and state lock")
     ap.add_argument("--list", action="store_true", help="show the reject list")
-    ap.add_argument("--undo", help="lift a rejection by record key or fact_id; D-17: reopen a merge proposal")
+    ap.add_argument("--undo", help="lift a rejection by record key or fact_id (of the row rejected, or of the fact "
+                                   "that says it now: every rejection of its text); D-17: reopen a merge proposal")
     ap.add_argument("--not-duplicates", metavar="D-N",
                     help="the human said the two facts of merge proposal D-N are different: it is closed and the "
                          "pair is never asked about again")
@@ -330,9 +331,20 @@ def _run(ap, args):
     if args.undo:
         # The key is the fingerprint, but people pass the fact_id from the
         # report out of habit (and old records) — accept both.
-        removed = [args.undo] if state.pop(args.undo, None) is not None else [
+        removed = [args.undo] if args.undo in state else [
             key for key, rec in list(state.items())
             if isinstance(rec, dict) and str(rec.get("fact_id")) == str(args.undo)]
+        if args.undo not in state:
+            # A fact said again has an id of its own, and each rejected rewording a record of its own: the yes to
+            # `previously_rejected` names the fact shown and lifts them all, or it is asked about for ever.
+            try:
+                content = fetch_content(args.undo)
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                print(f"cannot read the fact store: {exc} — only records under the id {args.undo} are looked for",
+                      file=sys.stderr)
+                content = None
+            removed += [key for key, rec in state.items()
+                        if content and key not in removed and _dream().rejection_of(content, {key: rec})]
         for key in removed:
             state.pop(key, None)
         if not removed:

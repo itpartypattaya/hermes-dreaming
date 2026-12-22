@@ -243,7 +243,7 @@ def compact_payload(data, actionable_keys=DEFAULT_ACTIONABLE_KEYS, max_content=D
         # An agent's conclusion people seem to say again (finding 6): asked, never confirmed by the agent on its own.
         "confirm_ask": [{"fact_id": c.get("fact_id"), "days": c.get("days"),
                          "content": str(c.get("content") or "")[:max_content],
-                         **{k: c[k] for k in ("origin", "call_on_yes") if c.get(k)}}
+                         **{k: c[k] for k in ("origin", "previously_rejected", "call_on_yes") if c.get(k)}}
                         for c in data.get("confirm_ask", [])],
         # The same: facts without keywords, given while the agent is awake.
         "keywords_needed": [

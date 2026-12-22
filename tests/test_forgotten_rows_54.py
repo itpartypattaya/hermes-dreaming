@@ -76,7 +76,9 @@ class ForgottenRowTests(NightBase):
         self.assertEqual(payload["stats"]["duplicate_pairs_published"], 0)
         self.assertEqual(payload["stats"]["new_facts_reviewed"], len(payload["new_facts"]))
 
-    def test_a_pair_with_a_forgotten_text_said_again_goes_whole(self):
+    def test_a_pair_with_a_forgotten_text_that_is_nobodys_goes_whole(self):
+        """The text said again is its new fact's while that fact holds it (review of 2026-12-22: until then this test
+        wanted the pair gone, and the fact with it); ended before the scrub, it is only the forgotten one's."""
         # Forgotten after the pass paired the facts, before `scrub_result`: a text already forgotten before the pass is
         # left out of `duplicate_pairs` up front (or it would spend a number every night), so only a forget while the
         # pass ran reaches `_scrub_copies`.
@@ -90,6 +92,10 @@ class ForgottenRowTests(NightBase):
                             for p in result.get("duplicate_pairs", [])),
                         "the precondition: tonight pairs the text said again")
         self.forget(old)
+        kept = json.loads(json.dumps(result))
+        dream.scrub_result(kept)
+        self.assertEqual(kept["duplicate_pairs"], result["duplicate_pairs"], "a live fact, asked about whole")
+        self.sql("delete from facts where fact_id = ?", (again,))
         dream.scrub_result(result)
         self.assertEqual(result.get("duplicate_pairs", []), [], "no question with one text removed")
         self.assertEqual(result["stats"]["duplicate_pairs_published"], 0)

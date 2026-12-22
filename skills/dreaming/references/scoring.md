@@ -13,8 +13,8 @@ constants.
 | relevance | 0.30 | `0.6*trust_score + 0.4*min(helpful_count/3, 1)` |
 | frequency | 0.24 | `min((retrieval_count + mentions)/6, 1)` — stored retrievals **and** chat mentions |
 | query_diversity | 0.15 | `min(ref_days/3, 1)` — real number of distinct days with a mention |
-| recency | 0.15 | `exp(-eff_recent/30)`, `eff_recent = min(age of updated_at, age of last mention)` |
-| consolidation | 0.10 | `min(max(span_days/14, (ref_days-1)/3), 1)` — multi-day by edits **or** by mentions |
+| recency | 0.15 | `exp(-eff_recent/30)`, `eff_recent = min(age of the text, age of last mention)`; the text's age: `recorded_at` of the current version (holographic with history), else `updated_at` |
+| consolidation | 0.10 | `min(max(span_days/14, (ref_days-1)/3), 1)` — multi-day by edits **or** by mentions; `span_days` counts from the day the text was stored, so a new text does not inherit the days of the one it replaced |
 | conceptual_richness | 0.06 | `min(tags/3, 1)` — the human's tags only; holographic keywords (after the `keywords: ` line) are not counted |
 
 `score = Σ weight × signal` (0..1). `dream.py --explain <fact_id>` prints the breakdown.
@@ -232,8 +232,11 @@ fingerprint, never `fact_id` (sqlite reuses ids). Applied **before**
 quarantine, so a quarantined fact can be closed; a rejected secret stores only
 its fingerprint, and a reason that holds one is not stored. `wrong: true` (`--wrong`) says the fact is false, not merely
 no memory entry: only such a rejection asks the store to trust the fact less (`trust_feedback`). A rejection is not forever (2.7.0): when it is older than `reject_reask_days` (180; 0 = never)
-and the fact was said again after it — a store row created after the rejection and a human mention since — the
-fact is a candidate again, with `previously_rejected: {at, reason}`, for the agent to ask about. Younger
+and the fact was said again after it — its text stored after the rejection (a new row, or a fact changed into it) and a human mention since — the
+fact is a candidate again, with `previously_rejected: {at, reason}`, for the agent to ask about. It is not offered to
+`confirm`: a question no other section asks that night goes to `confirm_ask`. The yes is recorded with
+`dream-reject.py --undo <fact_id>`: every record that closes the text of that fact goes, whatever id it was made
+under. Younger
 rejections stay silent whatever happens: "said again" cannot be told from the core re-extracting the same stale
 fact while people still talk about it, the case the list was made for; a second "no" starts the count over.
 
@@ -411,6 +414,14 @@ the dream.
   rules can be valid without being said aloud. Cooldown
   `gates.md_ask_cooldown_days`; entries with a pin marker are skipped; only
   the published slice (`gates.publish_cap`) is marked as asked.
+  Before these come the entries of MEMORY.md **and USER.md** that still say what the store has closed (`outdated: {says,
+  status, closed, now}`, `target`, `fact_id`; holographic with history, the shared store only), however often their
+  subject is mentioned. An entry says a closed text (a `changed`, `ended` or `corrected` version) when the whole of it, a
+  line or a sentence has the same words but for stopwords and inflection; a text of fewer than 4 words must be the very
+  same. Not asked: a current fact says that sentence (reverted, stored again); at least half of what the current text
+  adds is in the entry; a correction that only added words; pinned; its removal waits in the queue; a forgotten fact.
+  Same cooldowns, but a question asked before the closing does not count. Missed, on purpose: a reworded entry, a fact
+  split between a heading and a line, an entry stamped "as of <date>".
 - **emerging_themes** — frequent tokens of the window not present in facts or
   memory. Never in the prompt (noise), only in the full JSON.
 - **ephemeral_events** — dated tests/deadlines that passed scoring but are
@@ -419,7 +430,8 @@ the dream.
   Portuguese, Italian, Dutch, Turkish, Polish, Indonesian and Thai, 11月14日 and
   11월 14일, Buddhist years, ambiguous 5/10 counted as past only under every
   reading — a dotted pair is day.month only, so «10.30» is a time, not 30 October —, relative anchors — today / tomorrow in each of these languages — never
-  expire). A dated fact is an event only with a trigger word (appointment, exam,
+  expire, unless the store wrote the day after the word: "tomorrow (2026-09-14)"; a date without a year gets it from the
+  day the text was stored, the current version's `recorded_at` where the store has one). A dated fact is an event only with a trigger word (appointment, exam,
   meeting, flight, deadline, bring … in each language; a deadline is "until / by" and a
   whole date): a birthday is not one, and a "since <date>" phrase («с 14 ноября», seit, desde, depuis …) is
   taken out before the check — it starts a state, not an event; a range «с 15.11 по 17.11» stays an event.
@@ -516,7 +528,9 @@ the next write buried it). Only a run that holds the state lock moves a file asi
 set-aside copy may hold a fact's text, cut anywhere: the first forget sweep after a
 `forget` deletes every `*.corrupt-*` copy, later sweeps delete one that mentions a
 forgotten fact (by id, fingerprint or verbatim text); one it cannot delete is an error,
-and the wipe stays owed until the next run finishes it. A missing file is a fresh install. A broken
+and the wipe stays owed until the next run finishes it. A forgotten text the store was asked to remember again (a new id,
+no tombstone) is that new fact's: its results, marks, rejections and logs stay, copies under the forgotten id still
+go, and so do the other texts the forgotten fact had. A missing file is a fresh install. A broken
 `dreaming.json` stops the pass with `dream_error`.
 
 The optional cloud judge (3.3.0) keeps its own files next to them: `cache/dream-judge.json` (verdicts, 90
@@ -653,7 +667,8 @@ the pass runs without its state files (`no_state`).
 significant words; then `origin` said / confirmed over unknown over inferred; more versions; more retrievals; the
 smaller id. `copy.covered`: every significant word of the copy is in the keep; when not, `copy.extra_words` names
 the words only the copy has and the question says so — `covered` decides nothing by itself. `keywords_after`: the
-keep's keywords, then the copy's, distinct, through the screen, at most 12.
+keep's keywords, then the copy's, distinct, through the screen, at most 12 — as they were that night, for the reader; the
+merge call names no keywords, and the store joins those the two facts have by then.
 
 **A night.** Pairs are ranked by containment; those of one report share no fact; `duplicates.per_night` (1) are
 asked, the rest wait (`duplicate_pairs_deferred`). A pair asked rests `duplicates.question_cooldown_days` (180) —

@@ -1568,6 +1568,9 @@ def _load_holographic(db):
     rows = []
     c = _conn(db)
     try:
+        # One state of the store for every read below, as in dream_experience.py: a change between two of them gave the
+        # new text the origin of the old one, an agent's guess read as said by the person (review of 2026-12-22).
+        c.execute("BEGIN")
         origins = _fact_origins(c)
         heads = _fact_heads(c)
         query = "select " + ",".join(FACT_FIELDS) + " from facts"
@@ -1584,7 +1587,8 @@ def _load_holographic(db):
                 row["origin"] = origins[row["fact_id"]]
             head = heads.get(row["fact_id"])
             if head is not None and head[1] == row["content"]:  # only the version that holds this very text
-                row["version_id"] = head[0]
+                row["version_id"], row["recorded_at"] = head[0], head[2]
+                row["replaced"] = bool(head[3])
             rows.append(row)
     finally:
         c.close()  # the sqlite3 context manager commits but does NOT close
@@ -1615,16 +1619,27 @@ def _fact_origins(conn):
 
 
 def _fact_heads(conn):
-    """{fact_id: (version_id, text)} of the current versions (holographic >= 0.8.0): the version `expect` takes
-    (holographic >= 0.43.0 on fact_feedback and update). Read apart from `facts`, so `_load_holographic` publishes a
-    version only with the text it holds. {} for a store whose versions keep no text, or none (3.12.0)."""
-    if "content" not in _table_columns(conn, "fact_versions"):
+    """{fact_id: (version_id, text, recorded_at, later)} of the current versions (holographic >= 0.8.0): the version
+    `expect` takes (holographic >= 0.43.0 on fact_feedback and update), when its text was stored (None: not kept) and
+    whether the fact had another version before it. Read apart from `facts`, so `_load_holographic` publishes a version only with the text it holds. {} for a store whose
+    versions keep no text, or none (3.12.0)."""
+    columns = _table_columns(conn, "fact_versions")
+    if "content" not in columns:
         return {}
+    recorded = "recorded_at" if "recorded_at" in columns else "NULL"
     try:
-        return {int(f): (int(v), t) for f, v, t in conn.execute(
-            "SELECT fact_id, version_id, content FROM fact_versions WHERE status = 'current'")}
+        return {int(f): (int(v), t, at, later) for f, v, t, at, later in conn.execute(
+            f"SELECT fact_id, version_id, content, {recorded}, version_id > (SELECT MIN(o.version_id) FROM fact_versions o "
+            "WHERE o.fact_id = v.fact_id) FROM fact_versions v WHERE status = 'current'")}
     except sqlite3.Error:
         return {}
+
+
+def _stated_at(fact):
+    """When the text a fact holds now was stored, or None. Its row's `created_at` is the day of the first text the fact
+    ever had — `change` and `correct` keep it —, so for a later text its version says it (review of 2026-12-22). For the
+    first one the row does: the version of a fact older than the history itself has the day of its last edit."""
+    return (_parse_ts(fact.get("recorded_at")) if fact.get("replaced") else None) or _parse_ts(fact.get("created_at"))
 
 
 def _expect_of(fact):
@@ -2184,7 +2199,7 @@ def signals_for_fact(f, messages, now=None, rules=None, veto=None, counted=None)
     hc = f.get("helpful_count") or 0
     trust = f.get("trust_score")
     trust = 0.5 if trust is None else float(trust)
-    created = _parse_ts(f.get("created_at"))
+    created = _stated_at(f)
     updated = _parse_ts(f.get("updated_at")) or created
     tags = [t for t in re.split(r"[,\s]+", f.get("tags") or "") if t]
 
@@ -2192,7 +2207,8 @@ def signals_for_fact(f, messages, now=None, rules=None, veto=None, counted=None)
     mentions, ref_days, last_ts, evidence = corroborate_with_evidence(
         toks, messages, f.get("content"), rules=rules, veto=veto, fact_id=f.get("fact_id"), counted=counted)
 
-    days_updated = (now - updated).total_seconds() / 86400 if updated else 999
+    stated = _parse_ts(f.get("recorded_at")) or updated  # a revert stamps `updated_at` on an old text
+    days_updated = (now - stated).total_seconds() / 86400 if stated else 999
     days_last_ref = (now.timestamp() - last_ts) / 86400 if last_ts else 999
     eff_recent = min(days_updated, days_last_ref)
     span_days = ((updated - created).total_seconds() / 86400) if (created and updated) else 0
@@ -4118,8 +4134,8 @@ def shown_reason(rec):
 
 
 def said_again(fact, meta, rec, now=None):
-    """True when a rejection is old enough to ask about once more and the fact was said again after it: its store
-    row was created after the rejection AND a human mentioned it after it. A rejection is not forever — "no longer
+    """True when a rejection is old enough to ask about once more and the fact was said again after it: its text was
+    stored after the rejection (`_stated_at`) AND a human mentioned it after it. A rejection is not forever — "no longer
     does ballet" was right in May and wrong once she went back in September (mem0#7612 is the same trap with
     expiry). But "said again" alone cannot tell that from the core re-extracting the same stale fact while people
     still talk about it — the very case the list was made for (twelve identical questions in five weeks) — so only a
@@ -4128,7 +4144,7 @@ def said_again(fact, meta, rec, now=None):
     if not SETTINGS.REJECT_REASK_DAYS:
         return False
     at = _parse_iso(str(rec.get("at") or ""))
-    created = _parse_ts(fact.get("created_at"))
+    created = _stated_at(fact)
     if at is None or created is None or (now or _now()) - at < timedelta(days=SETTINGS.REJECT_REASK_DAYS):
         return False
     return created > at and (meta.get("last_ts") or 0) > at.timestamp()
@@ -4370,21 +4386,25 @@ def extract_event_dates(text, today, said=None):
 
 
 def _stored_on(fact):
-    """The local day a fact was stored (`created_at`), or None."""
-    created = _parse_ts(fact.get("created_at"))
+    """The local day a fact's text was stored (`_stated_at`), or None."""
+    created = _stated_at(fact)
     return created.astimezone(SETTINGS.LOCAL_TZ).date() if created else None
+
+
+# "tomorrow (2026-09-14)": holographic >= 0.32.0 puts the day after a relative word when it stores a fact.
+_DATED_WORD_RE = re.compile(rf"(?:{RELATIVE_DATE_RE.pattern})(?= \(\d{{4}}-\d{{2}}-\d{{2}}\))", re.IGNORECASE)
 
 
 def is_expired_event(content, today=None, said=None):
     """True — a temporary event whose date has passed. Conservative: a relative
-    anchor ("tomorrow") is not resolved; an ambiguous numeric date counts as
+    anchor ("tomorrow") is not resolved, unless the store wrote its day next to it; an ambiguous numeric date counts as
     past only if it is past under EVERY reading. *said*: the day the fact was
     stored, which decides the year of a date without one (`_resolve_year`)."""
     text = content or ""
     if not is_ephemeral_fact(text):
         return False
     text = _without_lasting(text)  # the date a state began is not the event's date
-    if RELATIVE_DATE_RE.search(text):
+    if RELATIVE_DATE_RE.search(_DATED_WORD_RE.sub("", text)):
         return False
     today = today or _now().astimezone(SETTINGS.LOCAL_TZ).date()
     certain, ambiguous = extract_event_dates(text, today, said)
@@ -5712,6 +5732,86 @@ def _md_successor(stems, orphans):
     return best
 
 
+def closed_statements(path):
+    """What a holographic store said once and says no more, and what it says now: ([{"fact_id", "content", "status",
+    "closed", "now"}], [the current texts]), the statement closed last first. `fact_id`: a merged fact's keep. `status`: `changed`, `ended`, `corrected`;
+    `now`: the text its fact holds now, or that of the fact it was merged into; None: nothing. A forgotten fact is left
+    out. A store without closed versions, or whose versions keep no text, gives ([], [])."""
+    if not path or not os.path.exists(path):
+        return [], []
+    c = _conn(path)
+    try:
+        c.execute("BEGIN")  # one state of the store, as in _load_holographic
+        if not {"content", "status", "closed_at"} <= _table_columns(c, "fact_versions"):
+            return [], []
+        gone, into = set(), {}
+        if _table_columns(c, "forgotten"):
+            gone = {f for (f,) in c.execute("SELECT fact_id FROM forgotten")}
+        if _table_columns(c, "fact_merges"):
+            into = dict(c.execute("SELECT from_fact_id, into_fact_id FROM fact_merges"))
+        current = {f: t for f, t in c.execute("SELECT fact_id, content FROM facts") if f not in gone}
+        closed = []
+        for fid, text, status, at in c.execute(
+                "SELECT fact_id, content, status, closed_at FROM fact_versions "
+                "WHERE status IN ('changed', 'ended', 'corrected') ORDER BY closed_at DESC, version_id DESC"):
+            head, seen = fid, set()
+            while head in into and head not in seen:
+                seen.add(head)
+                head = into[head]
+            if fid not in gone and head not in gone:
+                closed.append({"fact_id": head, "content": text, "status": status, "closed": at,
+                               "now": current.get(head)})
+        return closed, list(current.values())
+    finally:
+        c.close()
+
+
+def _words_lacking(mine, other):
+    """The words of *mine* (`_store_words`) that *other* has in no form: no stopword, no inflection of a word of it."""
+    stop = {s.replace("ё", "е") for s in SETTINGS.STOPWORDS - TEMPORAL_STOP - POLARITY_STOP}
+    stems = {_stem(w) for w in other if len(w) >= 5}
+    return {w for w in mine - other - stop
+            if len(w) < 5 or any(ch.isdigit() for ch in w) or _stem(w) not in stems}
+
+
+def outdated_entries(sources, closed, current):
+    """{entry_key: {"fact_id", "says", "status", "closed", "now"}} of the memory entries that still say what the store has
+    closed (`closed_statements`) and do not say what it holds now (review of 2026-12-22). Memory is in the prompt of
+    every session, so there the old statement stood against the right one from recall, and no section saw it: by its
+    words the new fact was "already in memory", and people talking of it kept the entry from decaying.
+
+    Strict, a question on a guess is worse than none. An entry says a statement when the whole of it, a line or a
+    sentence has the same words (`_store_duplicates`; under STORE_DUP_MIN_SHARED words, exactly these words), so
+    "formerly lived in Berlin" or a reworded entry is not found. Nothing is asked when a current fact says that
+    sentence too (reverted, stored again), when half of what the current text adds is in the entry (it says both), or
+    when a correction only added words: the entry is then short of a detail, not wrong."""
+    def same(a, b):
+        return _store_words(a) == _store_words(b) or _store_duplicates(a, b)
+
+    statements = [(c, _store_words(c["content"])) for c in closed]
+    out = {}
+    for _target, entry in sources:
+        parts = {p: _store_words(p) for p in (e.strip(" \t-*•") for e in (entry, *_COPY_PIECE_RE.split(entry)))}
+        for c, words in statements:
+            said = next((p for p, own in parts.items() if words and (
+                own == words or len(own & words) >= STORE_DUP_MIN_SHARED and same(p, c["content"]))), None)
+            if said is None or any(same(said, t) for t in current):
+                continue
+            now = c["now"]
+            if now is not None:
+                added = _words_lacking(_store_words(now), words)
+                missing = _words_lacking(added, _store_words(entry))
+                if added and len(missing) * 2 <= len(added):
+                    continue
+                if (c["status"] == "corrected" and not _words_lacking(words, _store_words(now))
+                        and not polarity_differs(now, c["content"])):
+                    continue
+            out[_entry_key(entry)] = {"fact_id": c["fact_id"], "says": said, "status": c["status"],
+                                      "closed": c["closed"], "now": now}
+            break
+    return out
+
+
 def _md_cooldown_end(rec):
     """When the running cooldown of an asked-record ends (None — no cooldown)."""
     confirmed = _parse_iso(rec.get("confirmed"))
@@ -5723,9 +5823,12 @@ def _md_cooldown_end(rec):
 
 @_message_pass
 def md_decays(mem_md, messages, decay_days, asked_state_path=None, cap=None, reask=(),
-              staged_removals=(), rules=None):
+              staged_removals=(), rules=None, outdated=None, sources=()):
     """§-entries of MEMORY.md that have not surfaced in conversations for long
-    → soft flag "still relevant?".
+    → soft flag "still relevant?". And, however often they surface, the entries of *sources*
+    (`load_durable_memory_sources`: USER.md too) that say what the store has closed (*outdated*, `outdated_entries`):
+    first, with `target`, `fact_id` and `outdated`, under the same cooldowns — but a question asked before the
+    statement was closed was another question, and does not hold this one back.
 
     Cooldowns. An entry asked within MD_ASK_COOLDOWN_DAYS is not raised again
     (without it the dream asked the same thing every night). An entry that
@@ -5750,7 +5853,12 @@ def md_decays(mem_md, messages, decay_days, asked_state_path=None, cap=None, rea
         if key in asked:
             asked.pop(key, None)
             changed = True
+    outdated = outdated or {}
     entries = [(i, entry, _entry_key(entry)) for i, entry in enumerate(parse_md_entries(mem_md))]
+    entries += [(i, entry, _entry_key(entry)) for i, entry in enumerate(e for t, e in sources if t == "user")
+                if _entry_key(entry) in outdated]
+    targets = {_entry_key(entry): target for target, entry in reversed(sources)}
+    entries.sort(key=lambda e: e[2] not in outdated)
     current_keys = {key for _, _, key in entries}
     orphans = {k: r for k, r in asked.items() if k not in current_keys and r.get("stems")}
     for i, entry, key in entries:
@@ -5779,8 +5887,12 @@ def md_decays(mem_md, messages, decay_days, asked_state_path=None, cap=None, rea
         toks = fact_tokens(entry)
         mentions, ref_days, last_ts = corroborate(toks, messages, entry, rules=rules)  # never a judge's veto
         days_since = (now_ts - last_ts) / 86400 if last_ts else None
-        if not (mentions == 0 or (days_since is not None and days_since > decay_days)):
+        closed = outdated.get(key)
+        if not (closed or mentions == 0 or (days_since is not None and days_since > decay_days)):
             continue
+        if closed and rec is not None:
+            since, asked_at = _parse_ts(closed["closed"]), _parse_iso(rec.get("at"))
+            rec = None if since and asked_at and since > asked_at else rec
         if rec is not None:
             end = _md_cooldown_end(rec)
             if end and now < end:
@@ -5794,6 +5906,17 @@ def md_decays(mem_md, messages, decay_days, asked_state_path=None, cap=None, rea
             break
         asked[key] = {"at": stamp, "stems": sorted(stems)}
         changed = True
+        if closed:
+            redacted = REDACTED if classify_unsafe(entry) else None
+            now_text = closed["now"] and _safe_preview(closed["now"], 300, ENTRY_REDACTED)
+            out.append({"index": i, "entry": _safe_preview(entry, 160), "key": key, "target": targets[key],
+                        "last_mention_days": round(days_since, 1) if days_since is not None else None,
+                        "fact_id": closed["fact_id"],
+                        "outdated": {"says": redacted or _safe_preview(closed["says"], 300),
+                                     "status": closed["status"], "closed": str(closed["closed"] or "")[:10],
+                                     "now": now_text},
+                        "reason": "it says what the fact store no longer holds"})
+            continue
         out.append({"index": i, "entry": _safe_preview(entry, 160), "key": key,
                     "last_mention_days": round(days_since, 1) if days_since is not None else None,
                     "reason": "never surfaced within the window" if mentions == 0
@@ -6152,9 +6275,19 @@ def _decide(inputs, vetoes=frozenset()):
     # An agent's conclusion (origin `inferred`) whose words people used again is not the agent's to confirm: a call
     # made by the agent itself read in the store as a person's confirmation, and the next nights promoted it to durable
     # memory on a match of words (finding 6 of the review of 2026-11-17). The person is asked; the call is theirs.
-    confirm_ask_pending = [{**{k: v for k, v in i.items() if k != "call"}, "call_on_yes": i["call"]}
-                           for i in confirm_pending if i.get("origin") == "inferred"]
-    confirm_pending = [i for i in confirm_pending if i.get("origin") != "inferred"]
+    # Nor is a fact a person rejected before (`previously_rejected`), whoever said it since: they are asked whether it is
+    # true now, and the same night's confirmation answered for them (review of 2026-12-22). Asked here only when no
+    # section above asks tonight or did within the cooldown.
+    asked = {s["fact_id"] for s in new_facts + promotions[:SETTINGS.PUBLISH_CAP] + conflicts[:SETTINGS.PUBLISH_CAP]}
+    before = {s["fact_id"]: s["previously_rejected"] for s in safe if s.get("previously_rejected")}
+    confirm_ask_pending = [{**{k: v for k, v in i.items() if k != "call"}, "call_on_yes": i["call"],
+                            **({"previously_rejected": before[i["fact_id"]]} if i["fact_id"] in before else {})}
+                           for i in confirm_pending if i.get("origin") == "inferred" or i["fact_id"] in before]
+    for bucket in (seen_new_facts, seen_promotions, seen_conflicts):
+        rested = {i["fact_id"] for i in unseen(confirm_ask_pending, bucket, now, key=_feedback_key)} - asked
+        confirm_ask_pending = [i for i in confirm_ask_pending
+                               if i.get("origin") == "inferred" or i["fact_id"] in rested]
+    confirm_pending = [i for i in confirm_pending if i.get("origin") != "inferred" and i["fact_id"] not in before]
     confirm = unseen(confirm_pending, seen_confirm, now, key=_feedback_key)[:CONFIRM_CAP]
     confirm_ask = unseen(confirm_ask_pending, seen_confirm_ask, now, key=_feedback_key)[:CONFIRM_ASK_CAP]
 
@@ -6178,7 +6311,7 @@ def _decide(inputs, vetoes=frozenset()):
 # and asks the human, one pair a night (`duplicates.per_night`), "merge?" — with both texts whole and a proposal
 # number (`D-17`) that is never reused. The number names a record of `cache/dream-proposals.json`: the texts the
 # human was shown, their `version_id`s, which side stays (`keep`) and which goes (`copy`). On a "yes" to that number
-# the agent calls `fact_store merge {fact_id: keep, from: [copy], keywords, expect: {keep: v, copy: v}}` — holographic
+# the agent calls `fact_store merge {fact_id: keep, from: [copy], expect: {keep: v, copy: v}}` — holographic
 # 0.19.0 merges only while both facts are still at those versions, and refuses a scheduled job a merge of facts it
 # did not store itself: at night nothing of this is written to the store, by the provider's code. The pass writes
 # nothing to the store either; it reads `fact_merges` to know what was merged (merge_sweep, below).
@@ -6325,7 +6458,9 @@ def _keep_and_copy(a, b, fa, fb, versions):
 
 
 def _keywords_after(keep, copy_):
-    """The keep's keywords, then the copy's, distinct, through the screen, at most DUP_KEYWORDS_MAX."""
+    """The keep's keywords, then the copy's, distinct, through the screen, at most DUP_KEYWORDS_MAX: as they were when
+    the question was asked. For the reader of the proposal, never for the merge call: the store joins its own, and this
+    list wiped the keywords the facts had got by the day of the yes (review of 2026-12-22)."""
     out, seen = [], set()
     for kw in list(keep.get("keywords") or []) + list(copy_.get("keywords") or []):
         folded = _norm(kw)
@@ -6387,7 +6522,7 @@ def duplicate_pairs_night(inputs, d, excluded_ids, seen, proposals_file, now, wr
 
     scored = {s["fact_id"]: s for s in d.scored}
     gone_ids = {str(i) for i in load_forgotten()}
-    gone_index = forgotten_diary_index(gone_ids) if gone_ids else {}
+    gone_index = _still_forgotten(forgotten_diary_index(gone_ids), inputs.facts) if gone_ids else {}
     gone_hashes, gone_fps = _preview_set(gone_index), _fingerprint_set(gone_index)
     eligible = []
     for f in inputs.facts:
@@ -6395,7 +6530,7 @@ def duplicate_pairs_night(inputs, d, excluded_ids, seen, proposals_file, now, wr
         if not _main_store_fact(f) or s is None or s["unsafe"] or s["rejected"] or fid in excluded_ids:
             continue
         if (gone_fps or gone_hashes) and _is_forgotten_item(f, gone_hashes, gone_fps):
-            continue  # a forgotten text stored again under a new id would be scrubbed after numbering (review of 3.9.4)
+            continue  # the scrub would take it out after it was given a number (review of 3.9.4)
         if fid in merges or len(f.get("content") or "") > SETTINGS.DUP_MAX_CHARS:
             continue
         # The text loaded for the night must be the text of the version read now: the provider may have changed
@@ -7076,10 +7211,18 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
     confirm_ask = d.confirm_ask
     themes = _new_themes(messages, window_days, facts, memory_text)
 
+    memory_sources = load_durable_memory_sources(mem_md)
+    outdated = {}
+    if inputs.fact_source == "holographic":
+        try:
+            outdated = outdated_entries(memory_sources, *closed_statements(fact_store_path()))
+        except sqlite3.Error as exc:
+            print(f"[dream] warn: the closed versions of the fact store cannot be read: {exc}", file=sys.stderr)
     # Not called on a night without messages: every entry would be "never mentioned", and asking records it asked.
     md_dec = [] if inputs.messages_unavailable else md_decays(
         mem_md, messages, md_decay_days, asked_state_path, cap=SETTINGS.PUBLISH_CAP,
-        staged_removals=staged_removals, reask=reask_md, rules=inputs.rules)
+        staged_removals=staged_removals, reask=reask_md, rules=inputs.rules, outdated=outdated,
+        sources=memory_sources)
 
     # Only published slices count as shown.
     published_promotions = promotions[:SETTINGS.PUBLISH_CAP]
@@ -7169,8 +7312,6 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
                         ephemeral_events, quarantined, len(suppressed), conflicts=published_conflicts,
                         alerts=alerts, note=store_note, chat_stores=chat_stores, judge=judge_stats,
                         infos=[o["message"] for o in offloaded])
-
-    memory_sources = load_durable_memory_sources(mem_md)
 
     def _pub_near(s):
         item = _pub(s)
@@ -7401,8 +7542,14 @@ def build_diary(window, nfacts, nmsgs, promotions, decays, themes, md_dec, ephem
     if themes:
         lines.append("\n**Emerging themes:** " + ", ".join(f"{t['theme']}×{t['mentions']}" for t in themes[:8]))
     if md_dec:
-        lines.append(f"\n**MEMORY.md entries not surfaced for long ({len(md_dec)}):** "
-                     + "; ".join(d["entry"][:45] for d in md_dec[:3]))
+        outdated = [d for d in md_dec if d.get("outdated")]
+        silent = [d for d in md_dec if not d.get("outdated")]
+        if outdated:
+            lines.append(f"\n**Memory entries that say what the store has closed ({len(outdated)}):** "
+                         + "; ".join(_diary_text(d["entry"], 45) + _diary_tag(d) for d in outdated[:3]))
+        if silent:
+            lines.append(f"\n**MEMORY.md entries not surfaced for long ({len(silent)}):** "
+                         + "; ".join(d["entry"][:45] for d in silent[:3]))
     if decays:
         lines.append(f"\n**Facts never used ({len(decays)}):** "
                      + "; ".join(_diary_text(d["content"], 45) + _diary_tag(d) for d in decays[:3]))
@@ -7939,11 +8086,51 @@ def _preview_set(index):
 def _swept_hashes():
     """The preview hashes of every fact forgotten so far, as the forget sweep keeps them."""
     swept = _load_state_file(_state_default("DREAM_FORGET_STATE", "forget_sweep")).get("swept")
-    return _preview_set(swept) if isinstance(swept, dict) else set()
+    return _preview_set(_still_forgotten(swept, _live_facts())) if isinstance(swept, dict) else set()
 
 
 def _fingerprint_set(index):
     return {fp for rec in index.values() for fp in (rec or {}).get("fingerprints", [])}
+
+
+def _live_facts(db=None, home=None):
+    """The facts the stores hold now, those with a tombstone left out. A store that cannot be read gives none, with a
+    warning: the diary index keeps what it has, and a forgotten text is then nobody's."""
+    facts = []
+    store = db or (fact_store_path() if fact_source() == "holographic" else None)
+    if store and os.path.exists(store):
+        try:
+            facts += _load_holographic(store)
+        except (sqlite3.Error, OSError) as exc:
+            print(f"[dream] warn: diary index not updated for the shared store: {exc}", file=sys.stderr)
+    if not db:
+        facts += load_chat_facts(home)  # indexed even without a shared store (scope chat may have none)
+        facts += load_extra_facts()  # the sweep must find an extra source's fact too (3.9.0)
+    return facts
+
+
+def _still_forgotten(index, facts):
+    """*index* ({fact_id: {"previews", "fingerprints"}} of forgotten facts) without the hashes of a text that a live fact
+    of the same store holds now. "Forget it", then "do remember it": the store gives the text a new id, and by the
+    hashes of the old one it left every result, with its marks and rejections, for good (review of 2026-12-22). Copies
+    under the forgotten id still go by the id. Only that text is let through: the other texts the forgotten fact had
+    stay hidden, and when one of them may begin as the live text does (the previews are cut at 85 characters, or are a
+    first line) the previews stay as they are — a copy of the live text without an id is then removed too."""
+    live = defaultdict(set)
+    for f in facts:
+        if str(f["fact_id"]) in index:
+            continue  # forgotten since the facts were read
+        live[(str(f["fact_id"]).rpartition("#")[0], _fact_fingerprint(f["content"]))].add(f["content"])
+    out = {}
+    for i, rec in index.items():
+        rec = rec or {}
+        previews, fingerprints = set(rec.get("previews") or []), set(rec.get("fingerprints") or [])
+        again = {fp: live[key] for fp in fingerprints if (key := (str(i).rpartition("#")[0], fp)) in live}
+        for text in set().union(*again.values()):
+            if fingerprints == again.keys() or (len(text) <= 85 and "\n" not in text):
+                previews -= set(_preview_hashes(text))
+        out[i] = {"previews": sorted(previews), "fingerprints": sorted(fingerprints - again.keys())}
+    return out
 
 
 def scrub_result(result):
@@ -7952,7 +8139,7 @@ def scrub_result(result):
     ids = {str(i) for i in load_forgotten()}
     if not ids:
         return 0
-    index = forgotten_diary_index(ids)
+    index = _still_forgotten(forgotten_diary_index(ids), _live_facts())
     return _keeping_counts(result, lambda: _drop_fact_items(result, ids) + _scrub_strings(result, ids, index)
                            + _scrub_copies(result, _preview_set(index), _fingerprint_set(index)))
 
@@ -8064,7 +8251,12 @@ def forget_sweep(db=None, home=None):
     state_before = json.dumps(state, sort_keys=True)
     store_errors = []
     tombstones = load_forgotten(db, errors=store_errors)
-    _index_current_facts(db, home, index_path)
+    facts = _live_facts(db, home)
+    if facts:
+        try:
+            update_diary_index(index_path, facts)
+        except OSError as exc:
+            print(f"[dream] warn: diary index not updated: {exc}", file=sys.stderr)
     done = state.setdefault("swept", {})
     new = sorted(str(i) for i in tombstones if str(i) not in done)
     summary = {"tombstones": len(tombstones), "swept": len(new), "payload": 0, "rejected": 0, "seen": 0,
@@ -8076,12 +8268,10 @@ def forget_sweep(db=None, home=None):
     live = _load_state_file(index_path)
     # A copy merged into another left the live index; its hashes wait in `merged` (merge_sweep).
     merged = state.get("merged") if isinstance(state.get("merged"), dict) else {}
-    index = {i: {"previews": sorted(set((done.get(i) or {}).get("previews") or [])
-                                    | set((live.get(i) or {}).get("previews") or [])
-                                    | set((merged.get(i) or {}).get("previews") or []))} for i in ids}
-    fingerprints = ({fp for i in ids for fp in (live.get(i) or {}).get("fingerprints", [])}
-                    | {fp for i in ids for fp in (done.get(i) or {}).get("fingerprints", [])}
-                    | {fp for i in ids for fp in (merged.get(i) or {}).get("fingerprints", [])})
+    known = {i: {kind: sorted({h for part in (done, live, merged) for h in (part.get(i) or {}).get(kind) or []})
+                 for kind in ("previews", "fingerprints")} for i in ids}
+    index = _still_forgotten(known, facts)
+    fingerprints = _fingerprint_set(index)
 
     # Each copy in turn, in this order: the night's payload, the reject list, the cooldowns, the diary, the logs, and
     # last the broken state files set aside — the loads above may have just set one aside.
@@ -8108,38 +8298,17 @@ def forget_sweep(db=None, home=None):
     stamp = _now().isoformat(timespec="seconds")
     for i in ids:
         record = done.setdefault(i, {"at": stamp})
-        record["previews"] = index[i]["previews"]
-        record["fingerprints"] = sorted(set(record.get("fingerprints") or [])
-                                        | set((live.get(i) or {}).get("fingerprints") or [])
-                                        | set((merged.get(i) or {}).get("fingerprints") or []))
+        record.update(known[i])  # all of them: a text remembered again may be forgotten again
         merged.pop(i, None)
+    # Written before they leave the index, as in merge_sweep: cut short between the two files, the sweep lost them from
+    # both, and a late copy was never found again (review of 2026-12-22). In both they are joined by the next run.
+    if state_path and json.dumps(state, sort_keys=True) != state_before:
+        _write_private(state_path, json.dumps(state, ensure_ascii=False))
     if index_path and any(i in live for i in ids):
         for i in ids:
             live.pop(i, None)
         _write_private(index_path, json.dumps(live, ensure_ascii=False))
-    if state_path and json.dumps(state, sort_keys=True) != state_before:
-        _write_private(state_path, json.dumps(state, ensure_ascii=False))
     return summary
-
-
-def _index_current_facts(db, home, index_path):
-    """The diary index refreshed from the facts the stores hold now (`forget_sweep`). A store that cannot be read
-    leaves the index as it was, with a warning: the sweep itself goes on."""
-    facts = []
-    store = db or (fact_store_path() if fact_source() == "holographic" else None)
-    if store and os.path.exists(store):
-        try:
-            facts += _load_holographic(store)
-        except (sqlite3.Error, OSError) as exc:
-            print(f"[dream] warn: diary index not updated for the shared store: {exc}", file=sys.stderr)
-    if not db:
-        facts += load_chat_facts(home)  # indexed even without a shared store (scope chat may have none)
-        facts += load_extra_facts()  # the sweep must find an extra source's fact too (3.9.0)
-    if facts:
-        try:
-            update_diary_index(index_path, facts)
-        except OSError as exc:
-            print(f"[dream] warn: diary index not updated: {exc}", file=sys.stderr)
 
 
 def _sweep_payload(home, ids, index, fingerprints):

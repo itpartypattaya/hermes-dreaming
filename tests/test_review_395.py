@@ -71,16 +71,26 @@ class DuplicateScrubAndEligibilityTests(NightBase):
         self.assertEqual({pair["keep"]["fact_id"], pair["copy"]["fact_id"]}, {first, second})
         self.assertEqual(pair["proposal"], "D-1")
 
-    def test_a_forgotten_text_said_again_spends_no_number_in_quiet_or_awake_nights(self):
+    def forgotten_before_2_4(self, text):
+        """*text* forgotten and swept by a version that kept no fingerprint of it, then stored again: the sweep cannot
+        tell it is the same whole text, so the scrub still takes it out. (Where it can, the text is the new fact's and
+        its pair is asked about: test_review_2026_12b; until the review of 2026-12-22 these tests wanted it gone.)"""
+        old = self.fact(text)
+        dream.forget_sweep()
+        self.forget(old)
+        dream.forget_sweep()
+        path = Path(dream._state_default("DREAM_FORGET_STATE", "forget_sweep"))
+        state = json.loads(path.read_text(encoding="utf-8"))
+        state["swept"][str(old)].pop("fingerprints")
+        path.write_text(json.dumps(state), encoding="utf-8")
+        return self.fact(text)  # said again under a new id, no tombstone on this row
+
+    def test_a_forgotten_text_the_scrub_removes_spends_no_number_in_quiet_or_awake_nights(self):
         for answer in (None, "Сохранил новый факт в память."):
             with self.subTest(answer=answer):
                 self.tearDown()
                 self.setUp()
-                old = self.fact(BRIDGE[0])
-                dream.forget_sweep()
-                self.forget(old)
-                dream.forget_sweep()
-                self.fact(BRIDGE[0])  # said again under a new id, no tombstone on this row
+                self.forgotten_before_2_4(BRIDGE[0])
                 self.fact(BRIDGE[1])
 
                 for days in (0, 1, 2):
@@ -90,14 +100,10 @@ class DuplicateScrubAndEligibilityTests(NightBase):
                 self.assertEqual(dream.load_proposals(str(self.proposals))["next_proposal"], 1,
                                  "no proposal number was spent on a pair the dream will not ask")
 
-    def test_a_forgotten_text_said_again_does_not_starve_another_live_pair(self):
+    def test_a_forgotten_text_the_scrub_removes_does_not_starve_another_live_pair(self):
         # COFFEE[0]/COFFEE[1] share every word (containment 1.0), so they rank ahead of BRIDGE (< 1.0) for the single
         # `duplicates.per_night = 1` slot.
-        old = self.fact(COFFEE[0])
-        dream.forget_sweep()
-        self.forget(old)
-        dream.forget_sweep()
-        self.fact(COFFEE[0])
+        self.forgotten_before_2_4(COFFEE[0])
         self.fact(COFFEE[1])
         bridge_a = self.fact(BRIDGE[0])
         bridge_b = self.fact(BRIDGE[1])
