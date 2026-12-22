@@ -3,6 +3,32 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## Unreleased
+
+The first part of a full review of 3.15.4 (2026-12-22).
+
+### Changed
+- **A rejection lowers a fact's trust only when it says the fact is wrong**: `dream-reject.py <id> --wrong`. Until now every
+  rejection did, "too long for memory" and "duplicates the system prompt" too, and after a few nights a true fact fell
+  below the store's floor and left search. Rejections written before have no mark and cast no more votes; to have one
+  count, reject the fact again with `--wrong`. The trust already taken is not given back.
+
+### Fixed
+- **A late "yes" confirms the text it was asked about — now in the prompt too.** 3.12.0 put the version of the text into the
+  item's `call` / `call_on_yes`, and the pre-check gate dropped both from `confirm`, `confirm_ask` and `keywords_needed`
+  before the agent saw them. The stock prompt names the `expect`; a job with its own prompt should be told to pass it.
+- **A secret cut in half is still a secret.** The extraction pass screened a message after cutting it to `message_chars` (and
+  a reply quote to 80): the first digits of a card number or half a key went to the model.
+- **A password said in a chat is no "theme".** Its sample was hidden, but the word itself stayed in `cache/dream.json` and in
+  the diary. Diaries and archives written before are not cleaned.
+- **`cache/dream-asked.json` holds no words.** The stems of memory entries were kept in plain, those of a password and of an
+  entry forgotten since too. They are hashed now (none for an entry with a secret), old records on the next night.
+- **A secret in the reason of a rejection** is not stored, and one stored before is not shown by `--list` or handed to the
+  agent.
+- **A message that says a forgotten fact** is not sent to the cloud judge as evidence for another one, and leaves its
+  journal. A copy is told with or without its full stop.
+- **A forgotten fact shorter than 20 characters** leaves the dream jobs' logs too.
+
 ## 3.15.4 — 2026-12-18
 
 - **The screen of holographic 0.54.4** (the Codex review of #82): a request to send a "pass" that is a password is told

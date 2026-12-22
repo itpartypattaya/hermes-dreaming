@@ -3891,7 +3891,7 @@ def feedback_floor(fact_source_name=None, home=None):
 
 
 def trust_feedback_items(suppressed, rejected, fact_source_name, floor=None):
-    """Rejected facts that the store still treats as trustworthy.
+    """Facts rejected as wrong that the store still treats as trustworthy.
 
     `dream-reject.py` closes a question for the DREAM; the store knows nothing
     about it, so with the holographic provider the same fact keeps arriving in
@@ -3899,6 +3899,9 @@ def trust_feedback_items(suppressed, rejected, fact_source_name, floor=None):
     floor — `feedback_floor()`, the provider's `min_trust_threshold`). The one
     call that teaches retrieval is `fact_feedback(action="unhelpful")` — the
     agent has it in the nightly session; the pass itself never writes the store.
+    Only a rejection marked `wrong` (`dream-reject.py --wrong`) counts: "too long" or "already in the prompt" says
+    where a fact belongs, not that it is false, and voting for those too sank true facts below the floor (review of
+    2026-12-22). One written before the mark existed says nothing about truth, so it casts no vote.
     Only for the holographic source: nobody else has that tool."""
     if fact_source_name != "holographic":
         return []
@@ -3909,12 +3912,10 @@ def trust_feedback_items(suppressed, rejected, fact_source_name, floor=None):
         trust = 0.5 if trust is None else float(trust)
         if trust < floor:
             continue                      # уже ниже порога — prefetch его не поднимет
-        reason, when = "", ""
-        fingerprint = _fact_fingerprint(s["content"])
-        rec = rejected.get(fingerprint)
-        if isinstance(rec, dict):
-            reason = str(rec.get("reason") or "")
-            when = str(rec.get("at") or "")[:10]
+        rec = rejection_of(s["content"], rejected)
+        if not (rec or {}).get("wrong"):
+            continue
+        reason, when = str(rec.get("reason") or ""), str(rec.get("at") or "")[:10]
         # Rejected facts leave before quarantine, so a secret the human closed with
         # dream-reject.py came back here in clear text (Codex review of 2.7.2): the call
         # needs only the id.
@@ -3928,7 +3929,7 @@ def trust_feedback_items(suppressed, rejected, fact_source_name, floor=None):
             # The store's own floor, in the item itself: the precheck hands the agent the items,
             # not `gates`, so a floor kept only there never reached the nightly prompt.
             "floor": round(floor, 2),
-            "fingerprint": fingerprint,
+            "fingerprint": _fact_fingerprint(s["content"]),
             "rejected_at": when,
             "rejected_reason": reason[:160],
             "why": (f"rejected by a human{' on ' + when if when else ''}, but the store still "
@@ -4105,6 +4106,15 @@ def rejection_of(content, rejected):
             found.append(rec)
     epoch = datetime.min.replace(tzinfo=timezone.utc)  # an unreadable date loses to any readable one
     return max(found, key=lambda r: _parse_iso(str(r.get("at") or "")) or epoch) if found else None
+
+
+REASON_HIDDEN = "[hidden: secret]"
+
+
+def shown_reason(rec):
+    """The reason of a rejection as it may be shown: one stored up to 3.15.4 may hold a secret."""
+    reason = str(rec.get("reason") or "")
+    return REASON_HIDDEN if classify_unsafe(reason) == "secret" else reason
 
 
 def said_again(fact, meta, rec, now=None):
@@ -4748,7 +4758,7 @@ def extract_themes(messages, window_days):
     doc_freq = defaultdict(int)
     samples = {}
     for m in messages:
-        if m["ts"] < cutoff:
+        if m["ts"] < cutoff or _message_data(m).unsafe():  # its words are the secret itself (review of 2026-12-22)
             continue
         for w in m["tokens"]:
             if is_gram(w) and not _theme_gram(w):
@@ -5648,14 +5658,27 @@ def pending_alert(pending, seen, now):
 
 def _load_asked_state(path):
     """{entry_key: {"at", "confirmed"?, "stems"?}}. A legacy value (a bare ISO
-    date — the format before confirmations existed) reads as {"at": value}."""
+    date — the format before confirmations existed) reads as {"at": value}. Stems
+    are hashed (`_asked_stems`); those written in plain up to 3.15.4 are hashed here."""
     out = {}
     for k, v in _load_state_file(path).items():
         if isinstance(v, str):
             out[k] = {"at": v}
         elif isinstance(v, dict) and v.get("at"):
             out[k] = dict(v)
+            if any(not _SHORT_HASH_RE.fullmatch(str(s)) for s in v.get("stems") or ()):
+                out[k]["stems"] = sorted(_short_hash(str(s)) for s in v["stems"])
     return out
+
+
+_SHORT_HASH_RE = re.compile(r"[0-9a-f]{8}")
+
+
+def _asked_stems(entry):
+    """What tells a rewrite of an asked entry: its stems, hashed as in the snapshot (`_entry_sig`) — the file outlives
+    the entry, and with it a "forget it" (review of 2026-12-22). None of an entry with a secret: a short word is
+    guessed back from its hash, and all that is lost is one more question after a rewrite."""
+    return set() if classify_unsafe(entry) else {_short_hash(s) for s in _stems(sig_tokens(entry))}
 
 
 # A §-entry rewritten after a "still relevant?" question is the SAME entry with
@@ -5722,7 +5745,7 @@ def md_decays(mem_md, messages, decay_days, asked_state_path=None, cap=None, rea
     now_ts = now.timestamp()
     stamp = now.isoformat(timespec="seconds")
     asked = _load_asked_state(asked_state_path) if asked_state_path else {}
-    changed = False
+    changed = bool(asked) and asked != _load_state_file(asked_state_path)  # an older format: written anew
     for key in reask:
         if key in asked:
             asked.pop(key, None)
@@ -5731,7 +5754,7 @@ def md_decays(mem_md, messages, decay_days, asked_state_path=None, cap=None, rea
     current_keys = {key for _, _, key in entries}
     orphans = {k: r for k, r in asked.items() if k not in current_keys and r.get("stems")}
     for i, entry, key in entries:
-        stems = _stems(sig_tokens(entry))
+        stems = _asked_stems(entry)
         rec = asked.get(key)
         if rec is None and orphans:
             prev = _md_successor(stems, orphans)
@@ -5842,7 +5865,7 @@ def _score_facts(facts, all_messages, by_store, rejected, memory_text, staged_te
                        "rejected": rejection is not None and not again,
                        # said again after a human rejected it: a candidate once more, but one to ask about
                        **({"previously_rejected": {"at": str(rejection.get("at") or "")[:10],
-                                                   "reason": str(rejection.get("reason") or "")[:160]}}
+                                                   "reason": shown_reason(rejection)[:160]}}
                           if again else {})})
     return scored
 
@@ -6637,16 +6660,22 @@ def _judge_pass(inputs, d, jrun, now):
             paths[p].add(path)
     facts = {f["fact_id"]: f for f in inputs.facts}
     messages = {message_key(m): m for m in inputs.messages}
-    # A fact forgotten since the pass loaded it is not sent; the writes look again (see _judge_write).
+    # A fact forgotten since the pass loaded it is not sent; the writes look again (see _judge_write). Nor is a message
+    # that says it: Hermes keeps the message, and it is evidence for another fact too (review of 2026-12-22).
     forgotten = {str(i) for i in load_forgotten()} if paths else set()
+    hashes = _swept_hashes() if paths else set()
     blocked, items = Counter(), []
     for pair in sorted(paths, key=lambda p: (str(p.fact_id), p.message_key)):
         fact, m = facts[pair.fact_id], messages[pair.message_key]
         why = judge_permission(fact, m, js)
         if why is None and str(pair.fact_id) in forgotten:
             why = "tombstone"
+        if why is None and _carries_forgotten(m.get("content"), hashes):
+            why = "forgotten"
         if why is None:
             text, words, why = judge_texts(fact, m)
+            if why is None and _carries_forgotten(words, hashes):  # told only once the quote and the links are out
+                why = "forgotten"
         if why:
             blocked[why] += 1
             continue
@@ -6737,10 +6766,13 @@ def _journal_read(path):
     return out
 
 
-def _journal_without(records, ids):
-    """The journal without the facts *ids*: their pairs leave; a night record keeps its coverage and loses them."""
+def _journal_without(records, ids, hashes=frozenset()):
+    """The journal without the facts *ids*: their pairs leave, and so does a pair of another fact whose words say one
+    of them (*hashes*: their preview hashes); a night record keeps its coverage and loses them."""
     out = []
     for rec in records:
+        if rec.get("kind") == "pair" and _carries_forgotten(rec.get("words"), hashes):
+            continue
         refs = {str(r) for r in rec.get("fact_refs") or []}
         diff = rec.get("diff") or {}
         hit = refs & ids or any(str(i) in ids for c in diff.values() for k in ("removed", "added")
@@ -7806,14 +7838,17 @@ def _carries_forgotten(text, hashes, whole=True):
     """True when *text* holds a forgotten fact verbatim — as a whole, as a line or as a sentence (with *whole*
     false: as a line or a sentence of more text). Only the preview hashes are left of its text, so a reworded copy
     is not found; a memory entry written from the fact and an `existing_facts` line of the extraction pass are
-    verbatim."""
+    verbatim. A full stop is not a rewording: a person ends the sentence with one, the fact is stored without."""
     if not hashes or not isinstance(text, str) or not text.strip():
         return False
     own = text.strip().lstrip("§").strip()
     for piece in {text, *_COPY_PIECE_RE.split(text)}:
         piece = piece.strip().lstrip("§").strip()
-        if piece and (whole or piece != own) and hashes & {_preview_hash(piece[:85]),
-                                                           _preview_hash(_diary_text(piece, 85))}:
+        if not piece or (piece == own and not whole):
+            continue
+        bare = piece.rstrip(".!?;…")
+        if any(hashes & {_preview_hash(p[:85]), _preview_hash(_diary_text(p, 85))}
+               for p in {piece, bare, bare + "."} if p != "."):
             return True
     return False
 
@@ -7901,6 +7936,12 @@ def _preview_set(index):
     return {h for rec in index.values() for h in (rec or {}).get("previews", [])}
 
 
+def _swept_hashes():
+    """The preview hashes of every fact forgotten so far, as the forget sweep keeps them."""
+    swept = _load_state_file(_state_default("DREAM_FORGET_STATE", "forget_sweep")).get("swept")
+    return _preview_set(swept) if isinstance(swept, dict) else set()
+
+
 def _fingerprint_set(index):
     return {fp for rec in index.values() for fp in (rec or {}).get("fingerprints", [])}
 
@@ -7965,7 +8006,10 @@ def _dream_job_dirs(home, errors):
     return out
 
 
-_JSON_STRING_RE = re.compile(r'"((?:[^"\\\n]|\\.){20,})"')
+# From every quote on, not from one string's end to the next one's start: a log is a prompt with JSON in it, and a stray
+# quote before the JSON turned its strings inside out. No minimum length: a forgotten fact may be three short words
+# (review of 2026-12-22).
+_JSON_STRING_RE = re.compile(r'"(?=((?:[^"\\\n]|\\.)+)")')
 
 
 def _json_string(literal):
@@ -8045,7 +8089,7 @@ def forget_sweep(db=None, home=None):
     summary["rejected"] = _sweep_rejected(ids, fingerprints)
     summary["seen"] = _sweep_seen(ids, fingerprints, hashes=_preview_set(index))
     summary["proposals"] = _sweep_proposals(ids, fingerprints)
-    summary["judge"] = _sweep_judge(ids)
+    summary["judge"] = _sweep_judge(ids, _preview_set(index))
     summary["snapshot"] = _sweep_snapshot(_preview_set(index))
     summary["diary_lines"] = _sweep_diary(home, ids, index, summary["errors"])
     summary["cron_logs"] = _sweep_cron_logs(home, ids, index, summary["errors"])
@@ -8175,7 +8219,7 @@ def _sweep_proposals(ids, fingerprints):
     return len(gone)
 
 
-def _sweep_judge(ids):
+def _sweep_judge(ids, hashes=frozenset()):
     """Forgotten facts out of the cloud judge's files, read here without the judge (it may be off): their verdicts
     in the cache, their pairs in the journal (and their ids in its night records), their rows in a review manifest;
     how many records. A broken journal line goes too: it may hold a fact cut short."""
@@ -8194,7 +8238,7 @@ def _sweep_judge(ids):
         with open(files.journal, encoding="utf-8", errors="replace") as f:
             lines = [line for line in f.read().splitlines() if line.strip()]
         records = _journal_read(files.journal)
-        kept = _journal_without(records, ids)
+        kept = _journal_without(records, ids, hashes)
         broken = len(lines) - len(records)
         pairs = sum(r.get("kind") == "pair" for r in records) - sum(r.get("kind") == "pair" for r in kept)
         if kept != records or broken:
@@ -8265,7 +8309,7 @@ def _sweep_cron_logs(home, ids, index, errors):
                 # By id, and by a verbatim copy in any JSON string of the log: logs of the extraction pass before
                 # 2.7.3 carried `existing_facts` as bare strings, and a memory entry rides without an id.
                 if set(pattern.findall(text)) & ids or any(
-                        _carries_forgotten(_json_string(lit), hashes) for lit in _JSON_STRING_RE.findall(text)):
+                        _carries_forgotten(_json_string(lit), hashes) for lit in set(_JSON_STRING_RE.findall(text))):
                     os.remove(path)
                     removed += 1
             except OSError as exc:
@@ -8314,7 +8358,7 @@ def _sweep_corrupt_copies(home, ids, index, fingerprints, wipe_all, errors):
                 with open(path, encoding="utf-8", errors="replace") as f:
                     text = f.read()
                 if (wipe_all or set(pattern.findall(text)) & ids or any(fp in text for fp in fingerprints) or any(
-                        _carries_forgotten(_json_string(lit), hashes) for lit in _JSON_STRING_RE.findall(text))):
+                        _carries_forgotten(_json_string(lit), hashes) for lit in set(_JSON_STRING_RE.findall(text)))):
                     os.remove(path)
                     removed += 1
             except OSError as exc:

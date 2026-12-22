@@ -71,7 +71,7 @@ and the forget sweep beside it](docs/overview.png)
   says where it went, and nobody is woken for it.
 - **Feedback to retrieval.** A fact you rejected keeps its trust in the fact store, so the
   provider's prefetch goes on offering it. Such facts are listed with a ready
-  `fact_feedback(unhelpful)` call, so a rejection teaches retrieval too.
+  `fact_feedback(unhelpful)` call, so a rejection as wrong (`--wrong`) teaches retrieval too.
 - **Confirmations** (holographic ≥ 0.15.0). A fact people said again — on two different days, in messages that
   hold most of its words and neither negate it nor give it a new number — is listed with a ready `fact_feedback(confirmed)` call: its trust
   rises a little. The agent's own conclusion (`inferred`) is not confirmed that way: words are not a person's
@@ -524,7 +524,9 @@ whether the night has each key (a key only in the terminal it runs in is named a
   `dream-judge-journal.jsonl` — every pair sent, as it was sent, and a record of each night, for 90 days, for your
   review; `dream-judge-health.json` — one line a night; `dream-judge-export-manifest.json` — the last review sample,
   until it is scored (90 days at most). A night with the judge off deletes the journal and the health file; the
-  forget sweep removes a forgotten fact from all of them, even with the judge off.
+  forget sweep removes a forgotten fact from all of them, even with the judge off, and the pairs whose message says
+  it. Such a message is not sent again as evidence for another fact (`forgotten` among the blocked pairs); one that
+  puts it in other words is not recognised.
 - Off the network: `--dry-run` reads the judge's cache and sends nothing; `--explain` does not load the judge;
   `--judge-replay FILE` judges from recorded answers (JSON lines `{"provider", "fact", "words", "response"}`) and
   writes nothing of the judge. A real night — the gate, `hermes cron run`, `dream.py` without `--dry-run` — sends.
@@ -546,7 +548,8 @@ S=~/.hermes/plugins/hermes-dreaming/skills/dreaming/scripts
 python3 $S/dream.py --dry-run                 # what tonight's pass would show; writes nothing
 python3 $S/dream.py --explain 42              # why fact 42 scored like that
 python3 $S/dream.py --forget-sweep            # clean the copies of facts the store has forgotten
-python3 $S/dream-reject.py 42 --reason "thread was closed"
+python3 $S/dream-reject.py 42 --reason "too long for memory"   # no memory entry; the fact itself stays trusted
+python3 $S/dream-reject.py 42 --reason "thread was closed" --wrong   # not true (any more): recall should trust it less
 python3 $S/dream-reject.py --list             # what is muted, and how old
 python3 $S/dream-reject.py --undo 42          # lift a rejection (by its key or the fact's id)
 python3 $S/dream-reject.py --from-report --reason "duplicates the system prompt"   # after a manual cleanup
@@ -650,7 +653,7 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
   is an error: the gate fails and the next run deletes it. Nothing else.
 - **The agent writes** memory entries through the `memory` tool (at most 6 changes a night, of them at
   most 3 new); in the extraction job, candidate facts through `fact_store add`; keywords through
-  `fact_store update`; trust through `fact_feedback` (`unhelpful` for a rejected fact, `confirmed`). The
+  `fact_store update`; trust through `fact_feedback` (`unhelpful` for a fact rejected as wrong, `confirmed`). The
   skill deletes nothing from the store; a fact changes or leaves it through `fact_store end` / `change` /
   `correct` / `forget`, on a human's own words only.
 - Message and fact contents are treated as data, never as instructions. Facts, the evidence quoted

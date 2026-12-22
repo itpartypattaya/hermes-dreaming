@@ -562,10 +562,10 @@
      "fact_id": 13,
      "fingerprint": "f2c5cb65fd26c74a",
      "floor": 0.3,
-     "rejected_at": "",
-     "rejected_reason": "",
+     "rejected_at": "2026-09-30",
+     "rejected_reason": "устарело",
      "trust": 0.8,
-     "why": "rejected by a human, but the store still trusts it at 0.8 — prefetch keeps offering it"
+     "why": "rejected by a human on 2026-09-30, but the store still trusts it at 0.8 — prefetch keeps offering it"
     }
    ],
    "weights": {
@@ -583,14 +583,14 @@
     "1573deb20828e3b2": {
      "at": "2026-10-20T05:00:00+00:00",
      "stems": [
-      "верхн",
-      "граммо",
-      "кладов",
-      "клуб",
-      "полк",
-      "слев",
-      "старин",
-      "хранит"
+      "2dae4a5d",
+      "6a093dbf",
+      "8c1bbbdd",
+      "bb117e32",
+      "d0f950e2",
+      "d8265299",
+      "e593f86b",
+      "e5b37cf9"
      ]
     }
    },
@@ -600,14 +600,16 @@
      "content": "Лиля ведёт канал клуба в Telegram и пишет анонсы.",
      "fact_id": "13",
      "fingerprint": "f2c5cb65fd26c74a",
-     "reason": "устарело"
+     "reason": "устарело",
+     "wrong": true
     },
     "9": {
      "at": "2026-04-03T05:00:00+00:00",
      "content": "Клуб переезжает в новый зал на улице Садовой.",
      "fact_id": "9",
      "fingerprint": "7c1345cd57c01e23",
-     "reason": "устарело"
+     "reason": "устарело",
+     "wrong": true
     }
    },
    "seen": {
@@ -1045,14 +1047,14 @@
     "1573deb20828e3b2": {
      "at": "2026-10-20T05:00:00+00:00",
      "stems": [
-      "верхн",
-      "граммо",
-      "кладов",
-      "клуб",
-      "полк",
-      "слев",
-      "старин",
-      "хранит"
+      "2dae4a5d",
+      "6a093dbf",
+      "8c1bbbdd",
+      "bb117e32",
+      "d0f950e2",
+      "d8265299",
+      "e593f86b",
+      "e5b37cf9"
      ]
     }
    },
@@ -1062,14 +1064,16 @@
      "content": "Лиля ведёт канал клуба в Telegram и пишет анонсы.",
      "fact_id": "13",
      "fingerprint": "f2c5cb65fd26c74a",
-     "reason": "устарело"
+     "reason": "устарело",
+     "wrong": true
     },
     "9": {
      "at": "2026-04-03T05:00:00+00:00",
      "content": "Клуб переезжает в новый зал на улице Садовой.",
      "fact_id": "9",
      "fingerprint": "7c1345cd57c01e23",
-     "reason": "устарело"
+     "reason": "устарело",
+     "wrong": true
     }
    },
    "seen": {

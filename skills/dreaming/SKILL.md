@@ -63,7 +63,8 @@ in each of them (`references/scoring.md`, "Every language").
   holographic's optional experience journal, not truth votes: never turn them into helpful/unhelpful or fact changes
   automatically. There is no stored lesson cache. See `docs/experience.md` in the plugin repository.
 - **Close a question** (manual session only):
-  `python3 "${HERMES_SKILL_DIR}/scripts/dream-reject.py" <fact_id> --reason "<short why>"`;
+  `python3 "${HERMES_SKILL_DIR}/scripts/dream-reject.py" <fact_id> --reason "<short why>"`; add `--wrong` when the
+  fact is not true (step 7a: only then does its trust drop), not when it is merely no memory entry;
   `--list` shows what is muted and how old; `--undo <id>` lifts a mistake. A "merge?" question (step 7e):
   `--not-duplicates D-17` (the human said they are different), `--stale D-17` (the merge answered
   `changed_since`), `--undo D-17`.
@@ -208,13 +209,14 @@ in each of them (`references/scoring.md`, "Every language").
      `forgotten: true`; remove the memory entry and do not ask again. Only on the human's words, never on
      your own.
 
-   Without `fact_history` an outdated **fact** → `dream-reject.py`, as before. An outdated **memory
+   Without `fact_history` an outdated or wrong **fact** → `dream-reject.py --wrong`. An outdated **memory
    entry** → `memory` remove or patch (the reject list does not filter memory entries). "Still
    relevant" needs nothing: an entry kept past 14 days, or rewritten in place (for example with a
    fresh "as of" date), counts as confirmed and is not asked about for 90 days. Entries with a pin
    marker (📌 by default) are never asked about.
 7a. **`trust_feedback` — teach retrieval, not memory.** Each item is a fact a human already
-   rejected that the fact store still trusts (so the provider keeps injecting it into ordinary
+   rejected as wrong (`dream-reject.py --wrong`; "too long", "obvious" or "already in the prompt" is no
+   verdict on the fact and leaves its trust alone) that the fact store still trusts (so the provider keeps injecting it into ordinary
    turns). For each, make the item's `call`: `fact_feedback` with `action="unhelpful"`, that `fact_id`
    and the item's `expect` when it has one (holographic ≥ 0.43.0: the vote counts only while the fact
    still holds the text the human rejected; a `changed_since` → skip the item tonight) — one call

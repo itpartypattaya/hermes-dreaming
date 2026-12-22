@@ -144,7 +144,7 @@ class GoldenScenario(ChatStoreBase):
         # trusts (a trust_feedback call).
         for key, content, days in (("9", MOVING, 200), ("13", CHANNEL, 20)):
             rejected[key] = {"fact_id": key, "content": content, "fingerprint": reject._fingerprint(content),
-                             "reason": "устарело", "at": (FROZEN - timedelta(days=days)).isoformat()}
+                             "reason": "устарело", "wrong": True, "at": (FROZEN - timedelta(days=days)).isoformat()}
         Path(self.paths["rejected"]).write_text(json.dumps(rejected, ensure_ascii=False), encoding="utf-8")
 
         # The trusted family chat: real mentions, an observed participant, a voice message.

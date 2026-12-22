@@ -1341,7 +1341,7 @@ class TrustFeedbackTests(DreamFixture):
         path = self.home / "rejected.json"
         key = dream._fact_fingerprint(content)
         path.write_text(json.dumps({key: {"fingerprint": key, "content": content,
-                                          "reason": reason, "at": at}}, ensure_ascii=False),
+                                          "reason": reason, "at": at, "wrong": True}}, ensure_ascii=False),
                         encoding="utf-8")
         return str(path)
 

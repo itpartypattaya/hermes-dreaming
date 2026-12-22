@@ -230,7 +230,8 @@ a weekday, a month) or a name past a sentence's first word that the other lacks,
 the rejection does not close the fact. Key = text
 fingerprint, never `fact_id` (sqlite reuses ids). Applied **before**
 quarantine, so a quarantined fact can be closed; a rejected secret stores only
-its fingerprint. A rejection is not forever (2.7.0): when it is older than `reject_reask_days` (180; 0 = never)
+its fingerprint, and a reason that holds one is not stored. `wrong: true` (`--wrong`) says the fact is false, not merely
+no memory entry: only such a rejection asks the store to trust the fact less (`trust_feedback`). A rejection is not forever (2.7.0): when it is older than `reject_reask_days` (180; 0 = never)
 and the fact was said again after it — a store row created after the rejection and a human mention since — the
 fact is a candidate again, with `previously_rejected: {at, reason}`, for the agent to ask about. Younger
 rejections stay silent whatever happens: "said again" cannot be told from the core re-extracting the same stale
@@ -492,7 +493,7 @@ file for dedupe, and therefore:
 
 ## Cooldowns and state
 
-`cache/dream-asked.json` (md_decays) holds `{at, confirmed?, stems}` per entry
+`cache/dream-asked.json` (md_decays) holds `{at, confirmed?, stems}` (stems hashed) per entry
 key (a legacy bare date reads as `{at}`). An entry still present unchanged when
 `md_ask_cooldown_days` runs out is **confirmed** — "not relevant" is answered by
 removing or rewriting the entry, so keeping it is an answer too. So is a
