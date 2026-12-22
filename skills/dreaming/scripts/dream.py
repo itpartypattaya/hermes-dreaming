@@ -3691,6 +3691,8 @@ def _fact_fingerprint(content):
 #   two texts equal but for case and spaces are a pair whatever their length;
 # - the numbers (`_numbers`: digits, months and weekdays in words) and @-handles of one side are a subset of the
 #   other's, and the shared ones come in the same order («в 71 доходы, в 74 расходы» against the swap);
+# - codes, words of letters then digits (`srv1`, `e5-large`, `v0.54.5`), the same way, apart from the numbers: they are
+#   neither significant words nor numbers, so srv1 / srv2 were one fact (hermes-plugin-holographic#251);
 # - names (capitalized words, the first of a sentence included) of one side are a subset of the other's, and
 #   point the same way as the numbers when both differ («Виктор и Ольга ведут ветку 30» / «Виктор ведёт ветки 30
 #   и 31»: names added on one side, numbers on the other);
@@ -3699,6 +3701,7 @@ def _fact_fingerprint(content):
 #   «запрещает», «мама» / «папа», «до» / «после»);
 # - no opposite polarity (`polarity_differs`), checked last: it is the dearest test.
 _HANDLE_RE = re.compile(r"@\w+")
+_CODE_RE = re.compile(r"(?<![\w@.-])[^\W\d_][\w-]*(?:\.\d[\w-]*)*")
 DUP_SHORT_WORDS = 3
 DUP_SUBSTITUTION_MAX = 2
 
@@ -3735,6 +3738,13 @@ def _dup_anchor_seq(text):
     return seq
 
 
+def _dup_code_seq(text):
+    """The words of the body that start with a letter and hold a digit, folded, in order of first occurrence. Not those
+    that start with a digit («10мин», «30-ю»): the other text writes them as a number and a word."""
+    found = (m.group().rstrip("-") for m in _CODE_RE.finditer(_norm(_dup_body(text))))
+    return list(dict.fromkeys(code for code in found if any(c.isdigit() for c in code)))
+
+
 def _dup_name_seq(text):
     """Capitalized words of the body (the first word of a sentence too — a cost in recall, see scoring.md), folded
     and stemmed, in order of first occurrence."""
@@ -3757,7 +3767,7 @@ def _dup_directions(a, b):
     return {d for d, ok in (("a", a <= b), ("b", b <= a)) if ok}
 
 
-DupFeatures = namedtuple("DupFeatures", "text norm word_of words anchors anchor_seq name_seq names")
+DupFeatures = namedtuple("DupFeatures", "text norm word_of words anchors anchor_seq name_seq names codes")
 
 
 def _dup_features(text, shared=None):
@@ -3768,7 +3778,8 @@ def _dup_features(text, shared=None):
     word_of = {one(stem): one(word) for stem, word in _dup_words(text).items()}
     names = tuple(one(n) for n in _dup_name_seq(text))
     return DupFeatures(text, _norm(text), word_of, frozenset(word_of), frozenset(one(a) for a in _dup_anchors(text)),
-                       tuple(one(a) for a in _dup_anchor_seq(text)), names, frozenset(names))
+                       tuple(one(a) for a in _dup_anchor_seq(text)), names, frozenset(names),
+                       tuple(one(c) for c in _dup_code_seq(text)))
 
 
 def _dup_judge(fa, fb):
@@ -3794,6 +3805,11 @@ def _dup_judge(fa, fb):
         return False, f"numbers differ: {', '.join(sorted(na - nb))} / {', '.join(sorted(nb - na))}", cont
     if not _same_order(fa.anchor_seq, fb.anchor_seq):
         return False, "the shared numbers come in another order", cont
+    ca, cb = set(fa.codes), set(fb.codes)
+    if not _dup_directions(ca, cb):
+        return False, f"codes differ: {', '.join(sorted(ca - cb))} / {', '.join(sorted(cb - ca))}", cont
+    if not _same_order(fa.codes, fb.codes):
+        return False, "the shared codes come in another order", cont
     ma, mb = fa.names, fb.names
     md = _dup_directions(ma, mb)
     if not md:

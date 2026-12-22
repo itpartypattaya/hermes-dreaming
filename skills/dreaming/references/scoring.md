@@ -603,6 +603,9 @@ of these hold:
   without significant words only with its own text; two texts equal but for case and spaces always;
 - *numbers* (`_numbers`: digits, thousands folded, months and weekdays in words) and @-handles of one side a subset
   of the other's, the shared ones in the same order (catches «в 71 доходы, в 74 расходы» against the swap);
+- *codes* — words that start with a letter and hold a digit (`srv1`, `e5-large`, `ALPHA-7`, `v0.54.5`) — the same way,
+  apart from the numbers. A code on one side only is a detail added; «10мин» or «30-ю» is no code, since the other text
+  writes it as a number and a word;
 - *names* — capitalized words, the first word of a sentence included — of one side a subset of the other's, and
   pointing the same way as the numbers when both differ («Виктор и Ольга ведут ветку 30» / «Виктор ведёт ветки 30 и
   31» is no pair);
@@ -612,7 +615,7 @@ of these hold:
 - *no opposite polarity* (`polarity_differs`, both ways).
 
 On the synthetic set of the tests (`tests/test_duplicate_pairs_340.py`) the rule finds 11 of 11 retellings and
-absorptions and none of 16 pairs that differ; each guard alone holds the pairs it is named for (a test switches the
+absorptions and none of 22 pairs that differ; each guard alone holds the pairs it is named for (a test switches the
 others off). Measured before the implementation on the author's store (59 facts before a manual clean-up, 15 groups of
 copies, 6 look-alike pairs that are different) with an approximation of this rule: 12 of 15 groups found, 0 false
 pairs; the measure of the shipped pipeline on that copy is still to be run.
@@ -624,7 +627,8 @@ pairs; the measure of the shipped pipeline on that copy is still to be run.
 - a translation is not found (the rule reads words);
 - the first word of a sentence counts as a name, so «Ветка…» / «Сообщения из ветки…» do not pair — a cost in recall;
 - absorption is a pair by construction: «Ветка 30 — рабочие задачи Виктора» ⊂ «…, ветка 33 — домашние дела», and
-  the longer one is the keep.
+  the longer one is the keep. So is a list with one item more («edit, commit, push» ⊂ «edit, stage, commit, push»):
+  if both rules are to stay, the answer is "they are different".
 
 **Candidates.** Comparing every pair of a store is quadratic; an inverted index over significant stems gives the
 pairs that share at least max(2, ⌈0.7·|S|⌉) stems with the shorter side S. Since stopwords are kept, "share two
