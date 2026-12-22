@@ -93,8 +93,9 @@ and the forget sweep beside it](docs/overview.png)
   same thread described twice, a profile stored again by the nightly extraction — are found over the whole store
   and asked about, one pair a night: «D-17: "…" and "…" — look like one fact. Merge?», both texts whole. Only a
   "yes" to that number merges them, through `fact_store merge` with the versions you were shown; the copy's
-  history stays under the fact that remains. Nothing is merged at night, and pairs that differ by one word
-  («утром» / «вечером»), a number, a person or a "not" are not asked about. The extraction run merges a retelling it
+  history stays under the fact that remains. Nothing is merged at night, and pairs where one word stands for another
+  («утром» / «вечером»), or that differ by a number, a code (`srv1` / `srv2`), a person or a "not" are not asked about.
+  A fact that only says more than the other is: the longer one stays. The extraction run merges a retelling it
   has just stored into the old fact itself, when the provider's hint offers it and nothing new is in it.
 - **A diary** (`memories/DREAMS.md`) with provenance for every candidate.
 

@@ -3,6 +3,14 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## Unreleased
+
+### Fixed
+- **Two facts that differ by a code are no longer asked about as one.** A word of letters and digits (`srv1` / `srv2`,
+  `e5-large` / `e5-small`, `ALPHA-7` / `BRAVO-7`) was neither a word nor a number to the rule, so the facts looked the
+  same and the night asked "Merge?". Codes are compared like numbers now. A fact that only says more than the other is
+  still asked about, as before; the README says so. Found while answering hermes-plugin-holographic#251.
+
 ## 3.16.0 — 2026-12-22
 
 A full review of 3.15.4 and of its own fixes. Stock cron prompts update themselves. A job with its own prompt needs three

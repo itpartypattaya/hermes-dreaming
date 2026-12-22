@@ -84,6 +84,19 @@ NOT_PAIRS = [
      ("numbers", "substitution")),
     ("X17 direction", "Виктор и Ольга ведут ветку 30 в рабочем чате.", "Виктор ведёт ветки 30 и 31 в рабочем чате.",
      ("direction", "substitution")),
+    # letters and digits in one word (hermes-plugin-holographic#251): neither a word nor a number to the other guards
+    ("C1 rules with codes of their own", "Do not edit, commit, push or open pull requests. Marker: ALPHA7.",
+     "Do not edit, stage, commit, push or open pull requests. Marker: BRAVO9.", ("codes",)),
+    ("C2 one number, another code", "The spare key of the office door has the label ALPHA-7.",
+     "The spare key of the office door has the label BRAVO-7.", ("codes",)),
+    ("C3 models", "The agent searches its memory with the model e5-large every night.",
+     "The agent searches its memory with the model e5-small every night.", ("codes",)),
+    ("C4 servers", "Резервная копия базы каждую ночь уходит на сервер srv1.",
+     "Резервная копия базы каждую ночь уходит на сервер srv2.", ("codes",)),
+    ("C5 versions", "Плагин памяти у Луны стоит версии v0.54.5 и обновляется вручную.",
+     "Плагин памяти у Луны стоит версии v0.55.0 и обновляется вручную.", ("numbers", "codes")),
+    ("C6 codes swapped", "Копия базы уходит с сервера srv1 на сервер srv2 каждую ночь.",
+     "Копия базы уходит с сервера srv2 на сервер srv1 каждую ночь.", ("codes",)),
 ]
 
 # Each guard switched off, for the test that proves the guards hold the pairs (not some other part of the rule).
@@ -94,6 +107,7 @@ GUARDS_OFF = {
     "numbers": {"_dup_anchors": lambda t: set(), "_dup_anchor_seq": lambda t: []},
     "names": {"_dup_name_seq": lambda t: []},
     "direction": {"_dup_directions": lambda a, b: {"a", "b"}},
+    "codes": {"_dup_code_seq": lambda t: []},
 }
 
 
@@ -129,6 +143,17 @@ class RuleTests(unittest.TestCase):
                     rest = {k: v for g in guards if g != kept for k, v in GUARDS_OFF[g].items()}
                     with mock.patch.multiple(dream, **rest) if rest else contextlib.nullcontext():
                         self.assertFalse(dream.duplicate_pair(a, b)[0], f"{name}: {kept} alone does not hold it")
+
+    def test_a_retelling_with_the_same_code_or_a_code_on_one_side_stays_a_pair(self):
+        for a, b in (("The office printer B1500 stands on the second floor near the window.",
+                      "The printer b1500 of the office: it stands near the window, on the second floor."),
+                     ("The office printer stands on the second floor near the window.",
+                      "The office printer B1500 stands on the second floor near the window."),
+                     ("Бот работает на версии 3 протокола с переезда.", "Бот работает на версии v3 протокола с переезда."),
+                     ("Отчёт приходит через 10 минут после сна, в ветку 30.", "Отчёт приходит через 10мин после сна, в ветку 30-ю.")):
+            with self.subTest(b):
+                self.assertTrue(dream.duplicate_pair(a, b)[0])
+                self.assertTrue(dream.duplicate_pair(b, a)[0], "the rule is symmetric")
 
     def test_limit_tense_of_one_verb_is_not_seen(self):
         """X15: «работает» / «работал» share one stem — the rule finds the pair and the human decides."""
