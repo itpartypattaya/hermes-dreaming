@@ -3,7 +3,10 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
-## Unreleased
+## 3.16.1 — 2026-12-23
+
+One fix of the duplicate question. No new setting, no change of prompts, gates or stored state. The copy of the credential
+screen stays valid.
 
 ### Fixed
 - **Two facts that differ by a code are no longer asked about as one.** A word of letters and digits (`srv1` / `srv2`,
