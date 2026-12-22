@@ -152,11 +152,17 @@ class WhoseWordsAndSince(_Store):
             self.close(fid, "corrected", content, days=days)
             self.sql("UPDATE fact_versions SET supersedes = ? WHERE fact_id = ? AND status = 'current'",
                      (before[0][0], fid))
-        return dream._stated_at(self.loaded(fid))
+        return fid
+
+    def stored(self, fid, content):
+        """When the store first had *content* as the fact's text (read back: the clock goes on between two calls)."""
+        (at,), = self.sql("SELECT MIN(recorded_at) FROM fact_versions WHERE fact_id = ? AND content = ?", (fid, content))
+        return dream._parse_ts(at)
 
     def test_a_new_date_is_not_a_new_statement(self):
         text = "The math test is on December 28"
-        self.assertEqual(self.corrected(text, text), dream._parse_ts(_at(400)))
+        fid = self.corrected(text, text)
+        self.assertEqual(dream._stated_at(self.loaded(fid)), self.stored(fid, text))
 
     def test_a_new_date_of_the_first_text(self):
         text = "The math test is on December 28"
@@ -164,11 +170,14 @@ class WhoseWordsAndSince(_Store):
         fid = self.fact(text, days=400)
         self.close(fid, "corrected", text, days=40)
         self.sql("UPDATE fact_versions SET supersedes = 1 WHERE version_id = 2")
-        self.assertEqual(dream._stated_at(self.loaded(fid)), dream._parse_ts(_at(400)))
+        (created,), = self.sql("SELECT created_at FROM facts WHERE fact_id = ?", (fid,))
+        self.assertEqual(dream._stated_at(self.loaded(fid)), dream._parse_ts(created))
+        self.assertLess(self.stored(fid, text), dream._parse_ts(_at(300)))
 
     def test_a_new_text_is(self):
-        self.assertEqual(self.corrected("The math test is on December 28", "The math test is on December 29"),
-                         dream._parse_ts(_at(40)))
+        fid = self.corrected("The math test is on December 28", "The math test is on December 29")
+        self.assertEqual(dream._stated_at(self.loaded(fid)), self.stored(fid, "The math test is on December 29"))
+        self.assertGreater(dream._stated_at(self.loaded(fid)), dream._parse_ts(_at(50)))
 
 
 if __name__ == "__main__":
