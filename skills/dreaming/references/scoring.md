@@ -423,9 +423,9 @@ the dream.
   Before these come the entries of MEMORY.md **and USER.md** that still say what the store has closed (`outdated: {says,
   status, closed, now}`, `target`, `fact_id`; holographic with history, the shared store only), however often their
   subject is mentioned. An entry says a closed text (a `changed`, `ended` or `corrected` version) when the whole of it, a
-  line or a sentence has the same words but for stopwords and inflection; a text of fewer than 4 words must be the very
+  line or a sentence has the same words in the same order but for stopwords and inflection; a text of fewer than 4 words must be the very
   same. Not asked: a current fact says that sentence (reverted, stored again); at least half of what the current text
-  adds is in the entry; a correction that only added words; pinned; its removal waits in the queue; a forgotten fact.
+  adds is in the entry; a correction that only added words (a `change` that did is asked about: the old text was closed as no longer so); pinned; its removal waits in the queue; a forgotten fact.
   Same cooldowns, but a question asked before the closing does not count. Missed, on purpose: a reworded entry, a fact
   split between a heading and a line, an entry stamped "as of <date>".
 - **emerging_themes** — frequent tokens of the window not present in facts or

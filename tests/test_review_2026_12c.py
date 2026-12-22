@@ -21,7 +21,6 @@ import random
 import shutil
 import sqlite3
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -341,12 +340,12 @@ class TwinsAmongTheCandidates(unittest.TestCase):
 
     def test_thousands_of_new_facts_take_seconds(self):
         # After an import. The gate stops the pass after 600 s; 3000 facts alone took over a minute, 12 000 never ended.
+        # Counted, not timed: each fact is compared with the few that can be its twin, not with every kept one.
         items = candidates(7, 3000, 400)
-        started = time.process_time()
-        kept, hidden = dream.collapse_store_duplicates(items)
-        spent = time.process_time() - started
+        with mock.patch.object(dream, "_store_dup_same", wraps=dream._store_dup_same) as compared:
+            kept, hidden = dream.collapse_store_duplicates(items)
         self.assertEqual(len(kept) + len(hidden), 3000)
-        self.assertLess(spent, 10)
+        self.assertLess(compared.call_count, 5 * len(items))
 
 
 class TheCheckCreatesNoFile(unittest.TestCase):

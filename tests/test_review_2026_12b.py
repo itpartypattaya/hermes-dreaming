@@ -559,18 +559,29 @@ class ASweepCutShort(ForgetSweep):
         sweeper.forget_sweep(db=str(self.db))
         self.forget(2)
         real = sweeper._write_private
-        for broken in ("dream-forget-sweep.json", "dream-diary-index.json"):
+        before = {f: self.path("cache/" + f).read_bytes() if self.path("cache/" + f).exists() else None
+                  for f in ("dream-forget-sweep.json", "dream-diary-index.json")}
+        for broken in before:
             with self.subTest(broken):
+                for name, data in before.items():  # each from the state before the forget was swept
+                    if data is None:
+                        self.path("cache/" + name).unlink(missing_ok=True)
+                    else:
+                        self.path("cache/" + name).write_bytes(data)
+                failed = []
+
                 def full_disk(path, *args, **kw):
                     if str(path).endswith(broken):
+                        failed.append(path)
                         raise OSError(28, "No space left on device")
                     return real(path, *args, **kw)
                 with mock.patch.object(sweeper, "_write_private", full_disk), contextlib.suppress(OSError):
                     sweeper.forget_sweep(db=str(self.db))
-        late = self.path("cache/dream.json")
-        late.write_text(json.dumps({"themes": [FORGOTTEN_OLD]}, ensure_ascii=False), encoding="utf-8")
-        sweeper.forget_sweep(db=str(self.db))
-        self.assertNotIn(FORGOTTEN_OLD, late.read_text(encoding="utf-8"))
+                self.assertTrue(failed, "the write was cut short")
+                late = self.path("cache/dream.json")
+                late.write_text(json.dumps({"themes": [FORGOTTEN_OLD]}, ensure_ascii=False), encoding="utf-8")
+                sweeper.forget_sweep(db=str(self.db))
+                self.assertNotIn(FORGOTTEN_OLD, late.read_text(encoding="utf-8"))
 
 
 # The sha256 of the EXTRACT_PROMPT of 3.15.4.

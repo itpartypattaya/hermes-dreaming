@@ -215,7 +215,8 @@ in each of them (`references/scoring.md`, "Every language").
    is left of it. It is in the prompt of every session, and there the old statement would stand against the right
    one from recall. Not after a `changed_since`: nothing was closed. An `md_decays` item with `outdated` is an entry
    where this was missed: "yes, put it right" → the same `patch` / `remove`, no `fact_store` call; "the entry is
-   right" → the store is wrong: `revert` or `change` the fact on those words, with `history` read first.
+   right" → the store is wrong: `revert` or `change` the fact on those words, with `history` read first (an item without
+   `fact_id` is of a store your tools do not reach: only the entry can be put right).
 
    Without `fact_history` an outdated or wrong **fact** → `dream-reject.py --wrong`. An outdated **memory
    entry** → `memory` remove or patch (the reject list does not filter memory entries). "Still
