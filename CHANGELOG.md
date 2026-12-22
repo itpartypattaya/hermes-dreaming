@@ -3,9 +3,10 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
-## Unreleased
+## 3.16.0 — 2026-12-22
 
-A full review of 3.15.4 (2026-12-22).
+A full review of 3.15.4 and of its own fixes. Stock cron prompts update themselves. A job with its own prompt needs three
+additions: pass `expect` from `call` / `call_on_yes`, handle `outdated` in `md_decays`, pass `dates: "keep"` when extracting.
 
 ### Changed
 - **A rejection lowers a fact's trust only when it says the fact is wrong**: `dream-reject.py <id> --wrong`. Until now every
