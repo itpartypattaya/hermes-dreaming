@@ -235,16 +235,20 @@ def compact_payload(data, actionable_keys=DEFAULT_ACTIONABLE_KEYS, max_content=D
         # Rides along when the agent is awake anyway (not an actionable key).
         "trust_feedback": data.get("trust_feedback", []),
         # The same: facts people said again on different days -> fact_feedback confirmed (holographic >= 0.15.0).
+        # Each item keeps its own call: the `expect` in it is the version of the text shown here, and a rating without
+        # it lands on whatever the fact says by then (3.12.0 put it in, this gate dropped it; review of 2026-12-22).
         "confirm": [{"fact_id": c.get("fact_id"), "days": c.get("days"),
                      "content": str(c.get("content") or "")[:max_content],
-                     **({"origin": c["origin"]} if c.get("origin") else {})} for c in data.get("confirm", [])],
+                     **{k: c[k] for k in ("origin", "call") if c.get(k)}} for c in data.get("confirm", [])],
         # An agent's conclusion people seem to say again (finding 6): asked, never confirmed by the agent on its own.
         "confirm_ask": [{"fact_id": c.get("fact_id"), "days": c.get("days"),
                          "content": str(c.get("content") or "")[:max_content],
-                         **({"origin": c["origin"]} if c.get("origin") else {})} for c in data.get("confirm_ask", [])],
+                         **{k: c[k] for k in ("origin", "previously_rejected", "call_on_yes") if c.get(k)}}
+                        for c in data.get("confirm_ask", [])],
         # The same: facts without keywords, given while the agent is awake.
         "keywords_needed": [
-            {"fact_id": k.get("fact_id"), "content": str(k.get("content") or "")[:max_content]}
+            {"fact_id": k.get("fact_id"), "content": str(k.get("content") or "")[:max_content],
+             **({"call": k["call"]} if k.get("call") else {})}
             for k in data.get("keywords_needed", [])
         ],
         # `emerging_themes` never reach the prompt: the report must not show

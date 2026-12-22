@@ -87,13 +87,15 @@ class ALateYesConfirmsTheTextItAsked(_Versions):
 class TheSameNightCallsCarryItToo(unittest.TestCase):
     def test_trust_feedback(self):
         fact = {"fact_id": 4, "content": "Виктор любит зелёный чай", "trust_score": 0.9, "version_id": 11}
-        item = dream.trust_feedback_items([fact], {}, "holographic", floor=0.3)[0]
+        key = dream._fact_fingerprint(fact["content"])
+        item = dream.trust_feedback_items([fact], {key: {"fingerprint": key, "wrong": True}}, "holographic", floor=0.3)[0]
         self.assertEqual(item["call"], {"tool": "fact_feedback", "action": "unhelpful", "fact_id": 4,
                                         "expect": {"4": 11}})
 
     def test_trust_feedback_without_a_version(self):
         fact = {"fact_id": 4, "content": "Виктор любит зелёный чай", "trust_score": 0.9}
-        item = dream.trust_feedback_items([fact], {}, "holographic", floor=0.3)[0]
+        key = dream._fact_fingerprint(fact["content"])
+        item = dream.trust_feedback_items([fact], {key: {"fingerprint": key, "wrong": True}}, "holographic", floor=0.3)[0]
         self.assertNotIn("expect", item["call"])
 
     def test_keywords(self):

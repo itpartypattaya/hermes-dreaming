@@ -127,7 +127,8 @@ class ProviderTrustFloorTests(DreamFixture):
 
     def _items(self, trust):
         suppressed = [{"fact_id": 7, "content": self.FACT, "trust_score": trust}]
-        return dream.trust_feedback_items(suppressed, {}, "holographic")
+        key = dream._fact_fingerprint(self.FACT)
+        return dream.trust_feedback_items(suppressed, {key: {"fingerprint": key, "wrong": True}}, "holographic")
 
     def test_provider_floor_is_used_when_ours_is_unset(self):
         self._config("    min_trust_threshold: 0.5\n")

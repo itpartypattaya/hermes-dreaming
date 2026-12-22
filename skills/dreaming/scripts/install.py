@@ -168,9 +168,9 @@ def _check_holographic_origins(path, r):
     """Whether the store itself keeps who stands behind a fact and confirmations (holographic >= 0.15.0). The file
     is what counts, not the plugin's version: the columns appear on a writer's open, so a store an updated plugin
     has not opened yet has none (Codex review of the 2.9.0 plan). Read-only."""
-    import sqlite3
     try:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        # The path escaped, as dream.py does: "#" in it cut `mode=ro` off, and another file was created and read.
+        conn = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
         try:
             origin = any(row[1] == "src_origin" for row in conn.execute("PRAGMA table_info(fact_versions)"))
             confirmations = bool(conn.execute(

@@ -151,12 +151,16 @@ def main(argv=None):
     ap.add_argument("fact_id", nargs="?", help="fact id from the dream report")
     ap.add_argument("--content", help="fact text (when it is no longer in the DB)")
     ap.add_argument("--reason", default="", help="why rejected — for the record")
+    ap.add_argument("--wrong", action="store_true",
+                    help="the fact is not true (any more), as opposed to not worth a memory entry: only then the "
+                         "dream also asks the store to trust it less")
     ap.add_argument("--state", default=None)
     ap.add_argument("--hermes-home", default=None,
                     help="the Hermes home the dream ran with (default $HERMES_HOME or ~/.hermes): its "
                          "config, fact store, report and state lock")
     ap.add_argument("--list", action="store_true", help="show the reject list")
-    ap.add_argument("--undo", help="lift a rejection by record key or fact_id; D-17: reopen a merge proposal")
+    ap.add_argument("--undo", help="lift a rejection by record key or fact_id (of the row rejected, or of the fact "
+                                   "that says it now: every rejection of its text); D-17: reopen a merge proposal")
     ap.add_argument("--not-duplicates", metavar="D-N",
                     help="the human said the two facts of merge proposal D-N are different: it is closed and the "
                          "pair is never asked about again")
@@ -174,6 +178,9 @@ def main(argv=None):
         global HOME
         HOME = os.path.abspath(os.path.expanduser(args.hermes_home))
         _dream().load_for_home(HOME)  # its config too: the fact store `fetch_content` reads is this home's
+    if args.reason and _classify_unsafe(args.reason) == "secret":
+        # The reason goes to a file, to `--list` and, half a year later, to the prompt (review of 2026-12-22).
+        args.reason = _dream().REASON_HIDDEN
     if args.list:
         return _run(ap, args)
     # Read, change, write under the lock the nightly pass and the forget gate hold while they rewrite the
@@ -316,16 +323,28 @@ def _run(ap, args):
             except (TypeError, ValueError, KeyError):
                 age = rec.get("at", "?")
             print(f"{key}{trace}: {age} — {shown}"
-                  f"{' | ' + rec['reason'] if rec.get('reason') else ''}")
+                  f"{' | wrong' if rec.get('wrong') else ''}"
+                  f"{' | ' + _dream().shown_reason(rec) if rec.get('reason') else ''}")
         _list_proposals()
         return 0
 
     if args.undo:
         # The key is the fingerprint, but people pass the fact_id from the
         # report out of habit (and old records) — accept both.
-        removed = [args.undo] if state.pop(args.undo, None) is not None else [
+        removed = [args.undo] if args.undo in state else [
             key for key, rec in list(state.items())
             if isinstance(rec, dict) and str(rec.get("fact_id")) == str(args.undo)]
+        if args.undo not in state:
+            # A fact said again has an id of its own, and each rejected rewording a record of its own: the yes to
+            # `previously_rejected` names the fact shown and lifts them all, or it is asked about for ever.
+            try:
+                content = fetch_content(args.undo)
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                print(f"cannot read the fact store: {exc} — only records under the id {args.undo} are looked for",
+                      file=sys.stderr)
+                content = None
+            removed += [key for key, rec in state.items()
+                        if content and key not in removed and _dream().rejection_of(content, {key: rec})]
         for key in removed:
             state.pop(key, None)
         if not removed:
@@ -357,7 +376,7 @@ def _run(ap, args):
                 skipped += 1
                 continue
             rec = {"fact_id": item.get("fact_id"), "content": text, "fingerprint": key,
-                   "reason": args.reason, "at": now}
+                   "reason": args.reason, "at": now, **({"wrong": True} if args.wrong else {})}
             if _classify_unsafe(text) == "secret":
                 rec["content"] = None
                 rec["redacted"] = "secret"
@@ -394,6 +413,7 @@ def _run(ap, args):
         "fingerprint": key,
         "reason": args.reason,
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        **({"wrong": True} if args.wrong else {}),
     }
     # A quarantined secret may be closed (otherwise it wakes the agent every
     # night), but its text must not be copied into a second file: the

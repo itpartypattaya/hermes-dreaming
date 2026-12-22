@@ -71,12 +71,13 @@ and the forget sweep beside it](docs/overview.png)
   says where it went, and nobody is woken for it.
 - **Feedback to retrieval.** A fact you rejected keeps its trust in the fact store, so the
   provider's prefetch goes on offering it. Such facts are listed with a ready
-  `fact_feedback(unhelpful)` call, so a rejection teaches retrieval too.
+  `fact_feedback(unhelpful)` call, so a rejection as wrong (`--wrong`) teaches retrieval too.
 - **Confirmations** (holographic ≥ 0.15.0). A fact people said again — on two different days, in messages that
   hold most of its words and neither negate it nor give it a new number — is listed with a ready `fact_feedback(confirmed)` call: its trust
   rises a little. The agent's own conclusion (`inferred`) is not confirmed that way: words are not a person's
   confirmation, so it goes to `confirm_ask`, and the agent asks the person and confirms it only on their yes
-  (3.8.12; before, the agent confirmed it itself). Naming the topic is not saying it again, so
+  (3.8.12; before, the agent confirmed it itself). Neither is a fact you once rejected: the agent asks, and your yes
+  lifts the rejection. Naming the topic is not saying it again, so
   this is rare by design (none of 58 facts on a live family store; the loose rule would have offered 26). It never
   wakes the model. Items also carry the fact's `origin` — `said`, `confirmed` or `inferred` (an agent's conclusion
   nobody confirmed, asked about rather than written).
@@ -102,10 +103,12 @@ and the forget sweep beside it](docs/overview.png)
 ![A candidate is written, rejected or comes back; a memory entry is removed or confirmed](docs/lifecycle.png)
 
 Nothing is asked forever. A promotion is either written or put on the reject list (matched by text;
-`dream-reject.py --undo` lifts a rejection, and a fact people said again after 180 days comes back as a
+`dream-reject.py --undo` lifts a rejection, by the fact's id every one of its text, and a fact people said again after 180 days comes back as a
 question, `reject_reask_days`); with no outcome it comes back in 3 days. New facts, conflicts and decay
 questions are shown at most once per 14 days. A memory entry that survived a "still relevant?" question — kept, or rewritten
-in place with a fresh date — counts as confirmed and rests for 90 days. Cooldowns start only when
+in place with a fresh date — counts as confirmed and rests for 90 days. An entry of MEMORY.md or USER.md that still says
+what the fact store has since closed (holographic ≥ 0.8.0: changed, ended or corrected) is asked about at once, however
+often its subject comes up. Cooldowns start only when
 the agent actually answered: a night that failed halfway re-shows the same items.
 
 With holographic ≥ 0.8.0 (`stats.fact_history: true`) a human's answer about a **fact** goes to the
@@ -524,7 +527,9 @@ whether the night has each key (a key only in the terminal it runs in is named a
   `dream-judge-journal.jsonl` — every pair sent, as it was sent, and a record of each night, for 90 days, for your
   review; `dream-judge-health.json` — one line a night; `dream-judge-export-manifest.json` — the last review sample,
   until it is scored (90 days at most). A night with the judge off deletes the journal and the health file; the
-  forget sweep removes a forgotten fact from all of them, even with the judge off.
+  forget sweep removes a forgotten fact from all of them, even with the judge off, and the pairs whose message says
+  it. Such a message is not sent again as evidence for another fact (`forgotten` among the blocked pairs); one that
+  puts it in other words is not recognised.
 - Off the network: `--dry-run` reads the judge's cache and sends nothing; `--explain` does not load the judge;
   `--judge-replay FILE` judges from recorded answers (JSON lines `{"provider", "fact", "words", "response"}`) and
   writes nothing of the judge. A real night — the gate, `hermes cron run`, `dream.py` without `--dry-run` — sends.
@@ -537,7 +542,7 @@ judged pair per fact, each line only `{"id", "fact", "message"}`. Label every li
 `dream.py --judge-score labels.jsonl`. It answers `ready` when the upper 95 % bound of wrong vetoes is at most 10 %,
 of lost confirmations at most 20 %, coverage at least 90 % and no wrong veto changed a decision; `not_ready` when
 the lower bound of wrong vetoes is over 10 %; otherwise `continue` — label more. When the fallback gave over a fifth
-of the verdicts, each provider has to pass on its own. Switch `mode` to `veto` only on `ready`.
+of the verdicts, each provider in `judge.providers` has to pass on its own, the first one too. Switch `mode` to `veto` only on `ready`.
 
 ## Using it by hand
 
@@ -546,7 +551,8 @@ S=~/.hermes/plugins/hermes-dreaming/skills/dreaming/scripts
 python3 $S/dream.py --dry-run                 # what tonight's pass would show; writes nothing
 python3 $S/dream.py --explain 42              # why fact 42 scored like that
 python3 $S/dream.py --forget-sweep            # clean the copies of facts the store has forgotten
-python3 $S/dream-reject.py 42 --reason "thread was closed"
+python3 $S/dream-reject.py 42 --reason "too long for memory"   # no memory entry; the fact itself stays trusted
+python3 $S/dream-reject.py 42 --reason "thread was closed" --wrong   # not true (any more): recall should trust it less
 python3 $S/dream-reject.py --list             # what is muted, and how old
 python3 $S/dream-reject.py --undo 42          # lift a rejection (by its key or the fact's id)
 python3 $S/dream-reject.py --from-report --reason "duplicates the system prompt"   # after a manual cleanup
@@ -598,14 +604,14 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
 | `trust_private_chats`, `trust_sessions_without_chat` | whether a DM, and a session with no chat metadata, count as human speech (both default `true`) |
 | `agent_names`, `extra_stopwords` | noise words for the tokenizer |
 | `alias_rules` | declarative "same fact, other words" rules — `{"fact": [["a","b"],["c"]], "memory": [["x"]]}` |
-| `fact_source`, `fact_store_path`, `fact_table`, `fact_columns` | where candidate facts come from (above). Env: `DREAM_FACT_SOURCE`, `DREAM_FACT_STORE` |
+| `fact_source`, `fact_store_path`, `fact_table`, `fact_columns` | where candidate facts come from (above). Env: `DREAM_FACT_SOURCE`, `DREAM_FACT_STORE`. With holographic leave `fact_store_path` out: a store other than the one it writes to is only reviewed — no confirmation, trust vote, keywords, change or extraction |
 | `extra_fact_sources` | more fact stores read beside the main one, read-only, their facts labelled `<label>#<id>` — see [Extra fact sources](#extra-fact-sources). Absent: nothing changes |
 | `durable_memory_paths` | files that already are memory (dedupe targets) |
 | `memory_char_limits` | char limits of MEMORY.md / USER.md. **Leave it out** and the limits are read from Hermes' own `memory.memory_char_limit` / `user_char_limit`; the example's numbers are the core defaults and will misreport an install that raised them |
 | `pending.dir`, `pending.alert_min`, `pending.alert_days` | the approval queue (`pending/memory`): when ≥`alert_min` writes have waited longer than `alert_days`, one alert is raised |
 | `pinned_markers` | entries with these markers are never asked about |
 | `probes` | phrases that must stay in MEMORY.md / USER.md (`["allergic to peanuts"]`); when one disappears — by its text, or every word of it in one sentence of an entry in any form — one `probe_missing` alert. The loss guard catches a mass loss; this catches the one entry merged away while memory was tidied at its limit. Empty by default |
-| `reject_reask_days` | a rejected fact (`dream-reject.py`) is asked about once more when the rejection is older than this (180 days) and the fact was said again since — a new store row and a human mention after it; the item carries `previously_rejected`. `0` = never |
+| `reject_reask_days` | a rejected fact (`dream-reject.py`) is asked about once more when the rejection is older than this (180 days) and the fact was said again since — its text stored anew and a human mention after it; the item carries `previously_rejected`. `0` = never |
 | `windows`, `gates`, `weights` | scoring knobs — `references/scoring.md`; `gates.md_confirmed_cooldown_days` (90) is the rest period of a confirmed entry |
 | `precheck.memory_full_pct` | fill level (%) at which a memory file alone wakes the agent (default 85; `0` disables) |
 | `precheck.timeout_sec` | how long the gate waits for `dream.py` before reporting `dream_error` (default 600) |
@@ -648,9 +654,11 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
   cannot be parsed, and a write cut short may have cut the fact's text anywhere, so the first sweep after a
   `forget` deletes all of them; later sweeps delete a copy that mentions a forgotten fact. A copy it cannot delete
   is an error: the gate fails and the next run deletes it. Nothing else.
+  A text forgotten and then stored again belongs to its new fact: that one is seen as any other, while the copies under
+  the forgotten id still go.
 - **The agent writes** memory entries through the `memory` tool (at most 6 changes a night, of them at
   most 3 new); in the extraction job, candidate facts through `fact_store add`; keywords through
-  `fact_store update`; trust through `fact_feedback` (`unhelpful` for a rejected fact, `confirmed`). The
+  `fact_store update`; trust through `fact_feedback` (`unhelpful` for a fact rejected as wrong, `confirmed`). The
   skill deletes nothing from the store; a fact changes or leaves it through `fact_store end` / `change` /
   `correct` / `forget`, on a human's own words only.
 - Message and fact contents are treated as data, never as instructions. Facts, the evidence quoted

@@ -180,7 +180,7 @@ class LeakTests(_HolographicFixture):
         path = self.home / "rejected.json"
         path.write_text(json.dumps({reject._fingerprint(content): {
             "fact_id": "1", "content": None, "redacted": "secret", "fingerprint": reject._fingerprint(content),
-            "reason": reason,
+            "reason": reason, "wrong": True,
             "at": (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat(timespec="seconds")}},
             ensure_ascii=False), encoding="utf-8")
         return str(path)
@@ -202,7 +202,9 @@ class LeakTests(_HolographicFixture):
         self.add_fact(other, trust=0.9)
         keys = {item["fingerprint"] for item in dream.trust_feedback_items(
             [{"fact_id": 1, "content": SECRET, "trust_score": 0.9, "unsafe": "secret"},
-             {"fact_id": 2, "content": other, "trust_score": 0.9, "unsafe": "secret"}], {}, "holographic")}
+             {"fact_id": 2, "content": other, "trust_score": 0.9, "unsafe": "secret"}],
+            {fp: {"fingerprint": fp, "wrong": True} for fp in map(dream._fact_fingerprint, (SECRET, other))},
+            "holographic")}
         self.assertEqual(len(keys), 2, "the hidden text is the same, the fingerprints are not")
 
     def test_a_secret_in_the_nearest_entry_is_not_shown(self):

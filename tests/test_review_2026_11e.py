@@ -73,7 +73,9 @@ class TheGateAndThePrompt(_Holographic):
         item = {"fact_id": 7, "days": 3, "content": "x" * 900, "origin": "inferred", "fingerprint": "f",
                 "call_on_yes": {"tool": "fact_feedback", "action": "confirmed", "fact_id": 7}}
         out = precheck.compact_payload({"stats": {"promotions": 1}, "confirm_ask": [item]}, max_content=300)
-        self.assertEqual(out["confirm_ask"], [{"fact_id": 7, "days": 3, "content": "x" * 300, "origin": "inferred"}])
+        # Its call too: 3.12.0 put the version the person was asked about there (review of 2026-12-22)
+        self.assertEqual(out["confirm_ask"], [{"fact_id": 7, "days": 3, "content": "x" * 300, "origin": "inferred",
+                                               "call_on_yes": item["call_on_yes"]}])
         self.assertIsNone(precheck.compact_payload({"stats": {"confirm_ask": 1}, "confirm_ask": [item]}))
 
     def test_the_stock_prompt_asks_and_the_previous_one_is_stock(self):

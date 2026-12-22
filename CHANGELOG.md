@@ -3,6 +3,73 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## Unreleased
+
+A full review of 3.15.4 (2026-12-22).
+
+### Changed
+- **A rejection lowers a fact's trust only when it says the fact is wrong**: `dream-reject.py <id> --wrong`. Until now every
+  rejection did, "too long for memory" and "duplicates the system prompt" too, and after a few nights a true fact fell
+  below the store's floor and left search. Rejections written before have no mark and cast no more votes; to have one
+  count, reject the fact again with `--wrong`. The trust already taken is not given back.
+- **A memory entry that still says what the store has closed is asked about.** A fact was changed, ended or corrected, the
+  entry in MEMORY.md kept the old words in the prompt of every session, and no section saw it: the new text was "already in
+  memory" by its words. It is now an item of `md_decays` with `outdated` (what it says, what holds now), USER.md
+  included. Strict on purpose: a reworded entry, or the same words in another order ("Neri owes Luma", "Luma owes
+  Neri"), is not found (`references/scoring.md`). Step 7 of the skill puts the
+  entry right together with the fact. The stock nightly prompt says what to do with it; its broken sentence about decay
+  questions ("Do not delete … decays") is whole again.
+
+### Fixed
+- **A late "yes" confirms the text it was asked about — now in the prompt too.** 3.12.0 put the version of the text into the
+  item's `call` / `call_on_yes`, and the pre-check gate dropped both from `confirm`, `confirm_ask` and `keywords_needed`
+  before the agent saw them. The stock prompt names the `expect`; a job with its own prompt should be told to pass it.
+- **A secret cut in half is still a secret.** The extraction pass screened a message after cutting it to `message_chars` (and
+  a reply quote to 80): the first digits of a card number or half a key went to the model.
+- **A password said in a chat is no "theme".** Its sample was hidden, but the word itself stayed in `cache/dream.json` and in
+  the diary. Diaries and archives written before are not cleaned.
+- **`cache/dream-asked.json` holds no words.** The stems of memory entries were kept in plain, those of a password and of an
+  entry forgotten since too. They are hashed now (none for an entry with a secret), old records on the next night.
+- **A secret in the reason of a rejection** is not stored, and one stored before is not shown by `--list` or handed to the
+  agent.
+- **A message that says a forgotten fact** is not sent to the cloud judge as evidence for another one, and leaves its
+  journal; also when it was forgotten while the night ran. A copy is told with or without its full stop.
+- **A forgotten fact shorter than 20 characters** leaves the dream jobs' logs too.
+- **A no to one statement is no vote against its opposite**: "Neri paid Luma" and "Luma paid Neri" have the same words, so
+  rejecting one hid the other, and with `--wrong` would take its trust.
+- **A text an older holographic wrote over a fact is not "said"** because the text before it was.
+- **A fact you asked to remember again is seen again.** By the hashes of the forgotten one, the new fact with the same text
+  left every result, with its marks and rejections. Copies under the forgotten id still go, and the other texts of the
+  forgotten fact stay hidden. Tombstones swept before 2.4.0 have no fingerprint, so there it stays as it was.
+- **A late "yes" to a merge keeps the keywords given since.** The skill passed the list of the night of the question, which
+  replaces them; without one the store joins them itself. A job or habit of your own that passes `keywords` should stop.
+- **"Tomorrow (2026-09-14)" expires.** The day holographic writes after a relative word was not read as a date.
+- **The age of a fact is the age of its text.** After a `change` the year of "28 December" was still guessed from the first
+  text the fact ever had (a correction of the date alone is no new text), a text brought back by `revert` came as new, and a new one inherited the days of the old. The
+  scores of such facts change a little.
+- **A fact rejected before is not confirmed on its own.** While the agent asked whether it is true now, `confirm` raised its
+  trust the same night. A question no other section asks goes to `confirm_ask`; `dream-reject.py --undo <fact_id>` takes
+  the id of the fact shown and lifts every rejection of its text.
+- **A fact, its origin and its version are read as one state of the store**: a change in between gave an agent's guess the
+  origin "said".
+- **A forget sweep cut short between its two files** keeps the hashes it finds late copies by.
+- **The extraction run dates by the message.** It passes `dates: "keep"`, or holographic ≥ 0.32.0 writes the day after a
+  leftover "tomorrow" counted from the night of the run. An extraction job with its own prompt should be told the same.
+- **No call on another store's fact.** With `fact_store_path` naming another database than the one holographic writes to,
+  the agent was told to confirm, rate and give keywords to the ids of one store in the other, where they are other
+  facts. Such a store is now only reviewed; the report, the diary and `install.py --check` say so, and the extraction
+  job does not run. If you see that note, leave `fact_store_path` out.
+- **`--judge-score` checks a fallback that gave most of the verdicts.** The second largest share was taken for the
+  fallback's: with 86 % of the answers from it, "ready" came without a check of either provider. The order is that of
+  `judge.providers`; the provider asked first has to pass too.
+- **The same words confirm a fact once.** Messages are read for 60 days and a confirmation rests for 30, so after a month
+  the same two messages raised the trust again. Only what was said since the fact's last confirmation counts (read from
+  the store; nothing new is written). Trust already given stays.
+- **Thousands of new facts no longer stop the night.** After an import, every new fact was compared with every other: 2000
+  took 28 s, 12 000 did not end in 400 s, every night while they were new. Now 12 000 take 8 s, and the twins found are the
+  same.
+- **`install.py --check` creates no file** when the path of the store has a `#`, and reads the right one when it has a `%`.
+
 ## 3.15.4 — 2026-12-18
 
 - **The screen of holographic 0.54.4** (the Codex review of #82): a request to send a "pass" that is a password is told

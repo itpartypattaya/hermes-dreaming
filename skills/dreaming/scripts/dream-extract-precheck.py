@@ -192,7 +192,7 @@ def build_payload(dream, cfg, state, now_ts):
             # back as new every run (PR #33).
             cursor = (m["ts"], m.get("id") or 0)
             continue
-        if dream.classify_unsafe(text):
+        if dream.classify_unsafe(m["content"]) or dream.classify_unsafe(text):
             # The nightly pass screens facts and evidence; extraction handed raw
             # messages to the model, so a password or an injection reached the
             # prompt through the one door that was not watched (external review,
@@ -200,6 +200,8 @@ def build_payload(dream, cfg, state, now_ts):
             # the chunk is what people said, and this one is not storable anyway.
             # Screened before the size limits: an unsafe message longer than `max_chars` is skipped, not read as
             # a chunk cut by the limit (reviews of 6d1e463).
+            # The message as it was said, then as it goes: `_clean` cuts it (and a reply quote in it), and the half of
+            # a card number or a key before the cut looks like neither (review of 2026-12-22).
             skipped_unsafe += 1
             cursor = (m["ts"], m.get("id") or 0)
             continue

@@ -600,17 +600,22 @@ def _rule(rows, coverage):
             "lost_ub": round(lost_ub, 4), "wrong_on_changed": wrong_changed, "coverage": coverage}
 
 
-def readiness(rows, coverage):
+def readiness(rows, coverage, primary=None):
     """The plan's rule on labeled rows ({label S/C/U/?, veto, changed, provider}): `ready` for veto when the upper
     95 % bound of wrong vetoes is at most 10 %, that of lost confirmations at most 20 %, coverage at least 90 % on
     every path and no wrong veto changed a decision; `not_ready` when the lower bound of wrong vetoes is over 10 %;
     `continue` otherwise. "?" rows (for the human) are left out. When the fallback gave over a fifth of the verdicts —
-    counted over every row, "?" ones too (Codex review of 3.3.0) — each provider must pass on its own."""
+    counted over every row, "?" ones too (Codex review of 3.3.0) — each provider must pass on its own: the one asked
+    first too, however few it gave. *primary*: that provider; unknown, the one with the most verdicts is taken for it.
+    Until the review of 2026-12-22 the second largest share was taken for the fallback's, so a fallback that gave most
+    of the verdicts was never checked."""
     out = _rule(rows, coverage)
     out["for_a_person"] = sum(1 for r in rows if r.get("label") == "?")
     shares = Counter(r.get("provider") for r in rows if r.get("provider"))
-    if len(shares) > 1 and sorted(shares.values())[-2] / sum(shares.values()) > MAX_FALLBACK_SHARE:
-        out["by_provider"] = {p: _rule([r for r in rows if r.get("provider") == p], coverage) for p in sorted(shares)}
+    primary = primary or max(sorted(shares), key=shares.get, default=None)
+    if shares and 1 - shares[primary] / sum(shares.values()) > MAX_FALLBACK_SHARE:
+        out["by_provider"] = {p: _rule([r for r in rows if r.get("provider") == p], coverage)
+                              for p in sorted({*shares, primary})}
         verdicts = {v["verdict"] for v in out["by_provider"].values()} | {out["verdict"]}
         out["verdict"] = ("not_ready" if "not_ready" in verdicts else
                           "ready" if verdicts == {"ready"} else "continue")
