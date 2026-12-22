@@ -51,6 +51,20 @@ A full review of 3.15.4 (2026-12-22).
 - **A forget sweep cut short between its two files** keeps the hashes it finds late copies by.
 - **The extraction run dates by the message.** It passes `dates: "keep"`, or holographic ≥ 0.32.0 writes the day after a
   leftover "tomorrow" counted from the night of the run. An extraction job with its own prompt should be told the same.
+- **No call on another store's fact.** With `fact_store_path` naming another database than the one holographic writes to,
+  the agent was told to confirm, rate and give keywords to the ids of one store in the other, where they are other
+  facts. Such a store is now only reviewed; the report, the diary and `install.py --check` say so, and the extraction
+  job does not run. If you see that note, leave `fact_store_path` out.
+- **`--judge-score` checks a fallback that gave most of the verdicts.** The second largest share was taken for the
+  fallback's: with 86 % of the answers from it, "ready" came without a check of either provider. The order is that of
+  `judge.providers`; the provider asked first has to pass too.
+- **The same words confirm a fact once.** Messages are read for 60 days and a confirmation rests for 30, so after a month
+  the same two messages raised the trust again. Only what was said since the fact's last confirmation counts (read from
+  the store; nothing new is written). Trust already given stays.
+- **Thousands of new facts no longer stop the night.** After an import, every new fact was compared with every other: 2000
+  took 28 s, 12 000 did not end in 400 s, every night while they were new. Now 12 000 take 8 s, and the twins found are the
+  same.
+- **`install.py --check` creates no file** when the path of the store has a `#`, and reads the right one when it has a `%`.
 
 ## 3.15.4 — 2026-12-18
 

@@ -374,6 +374,12 @@ job, having no chat, writes nothing at all. With `cron_writes: false` a cron job
 the report and the diary carry `fact_store_note`, `install.py --check` warns, and the extraction gate does
 not wake the model (its cursor stays). The memory-file review keeps working; `fact_source: none` says so.
 
+The same note is given when `fact_store_path` (or `DREAM_FACT_STORE`) names another database than the one holographic
+writes to. The agent's tools reach holographic's, where the same id is another fact, so the facts read are reviewed and
+may be promoted, but none is offered to `confirm`, `confirm_ask`, `trust_feedback` or `keywords_needed`,
+`stats.fact_history` is false and no pair is asked about. A provider path that cannot be resolved here (another
+variable in it, a relative one) is not taken for another database.
+
 The dream consolidates; it does not invent candidates. In the stock holographic
 plugin the fact store only grows through explicit `fact_store` calls and the
 `memory add` mirror, so on a fresh install the dream can run for weeks with

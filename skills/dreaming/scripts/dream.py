@@ -528,6 +528,11 @@ def fact_store_note(home=None):
                     f"cron_writes, so the extraction job stays asleep; {fix}")
         return (f"{why} — the dream reads no facts and the extraction job stays asleep rather than guess the "
                 f"database, scope and cron_writes; {fix}")
+    if reads_foreign_store(home):
+        return (f"fact_store_path (or DREAM_FACT_STORE) names {fact_store_path(home)}, and holographic writes to "
+                f"another database, {provider_store_path(home)} — its tools would reach other facts under the same "
+                "ids, so no fact is offered for a confirmation, a trust vote, keywords, a change or an end, and the "
+                "extraction job stays asleep; leave fact_store_path out to read the store holographic writes to")
     scope = holographic_scope(home)
     if scope in SPLIT_SCOPES:
         read, keys = chat_stores_settings()
@@ -888,7 +893,7 @@ def fact_store_path(home=None):
 
 def _resolve_store_path(raw, home=None):
     """A store path as the config writes it: `$HERMES_HOME`, `~`, or relative to the home."""
-    home = home or HOME
+    home = str(home or HOME)  # install.py passes a Path
     raw = str(raw).replace("${HERMES_HOME}", home).replace("$HERMES_HOME", home)
     raw = os.path.expanduser(raw)
     return raw if os.path.isabs(raw) else os.path.join(home, raw)
@@ -900,7 +905,7 @@ def provider_store_path(home=None):
     `fact_store stats` gives it (`database`); or None when that cannot be known here: the block cannot be read for
     sure, the path keeps another variable (the core expands it, this pass does not), it is `:memory:`, or it is
     relative (the provider opens it from the gateway's working directory, not from the home)."""
-    home = home or HOME
+    home = str(home or HOME)  # install.py passes a Path
     if ".".join(_STORE) in hermes_config_unread(home):
         return None
     raw = _hermes_plugin_db_path(home) or "$HERMES_HOME/memory_store.db"
@@ -921,6 +926,17 @@ def same_file(a, b):
     except OSError:
         pass
     return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def reads_foreign_store(home=None):
+    """Whether the pass reads a holographic database (`DREAM_FACT_STORE`, `fact_store_path`) that is certainly not the
+    one the provider writes to. The agent's tools reach the provider's: ids and versions of two databases look alike,
+    `expect` cannot tell them apart, and a confirmation went to a stranger's fact (review of 2026-12-22). A provider
+    path that cannot be resolved here is no proof of that."""
+    if fact_source() != "holographic":
+        return False
+    db, store = fact_store_path(home), provider_store_path(home)
+    return bool(db and store) and not same_file(db, store)
 
 
 def _env(name, default, cast=str):
@@ -3579,37 +3595,61 @@ def _store_words(text):
     return set(_WORD_RE.findall(body))
 
 
+# What the rule compares of one text. `keys`: how a word of the other side may be met here — as the same word
+# ("w", word) or, by a word of 5+ letters, as an inflection ("s", stem). `asks`: the keys this side needs met.
+StoreDupFeatures = namedtuple("StoreDupFeatures", "words keys asks")
+
+
+def _store_dup_stop():
+    return {s.replace("ё", "е") for s in SETTINGS.STOPWORDS - TEMPORAL_STOP - POLARITY_STOP}
+
+
+def _store_dup_features(text, stop):
+    words = _store_words(text)
+    stems = {w: ("s", _stem(w)) for w in words if len(w) >= 5}
+    # A word with a digit is never an inflection: "2026-10-20" and "2026-09-15" share the stem "2026-", and two
+    # dates of one recurring event were folded into one fact (audit 2026-10-13).
+    asks = {stems[w] if w in stems and not any(c.isdigit() for c in w) else ("w", w) for w in words if w not in stop}
+    return StoreDupFeatures(words, {("w", w) for w in words}.union(stems.values()), asks)
+
+
+def _store_dup_same(fa, fb):
+    return fa.asks <= fb.keys and fb.asks <= fa.keys and len(fa.words & fb.words) >= STORE_DUP_MIN_SHARED
+
+
 def _store_duplicates(a, b):
-    wa, wb = _store_words(a), _store_words(b)
-    if len(wa & wb) < STORE_DUP_MIN_SHARED:
-        return False
-    stop = {s.replace("ё", "е")
-            for s in SETTINGS.STOPWORDS - TEMPORAL_STOP - POLARITY_STOP}
-    for mine, other in ((wa - wb, wb), (wb - wa, wa)):
-        other_stems = {_stem(w) for w in other if len(w) >= 5}
-        for w in mine:
-            # A word with a digit is never an inflection: "2026-10-20" and "2026-09-15" share the stem "2026-", and two
-            # dates of one recurring event were folded into one fact (audit 2026-10-13).
-            if w in stop or (len(w) >= 5 and not any(c.isdigit() for c in w) and _stem(w) in other_stems):
-                continue
-            return False
-    return True
+    stop = _store_dup_stop()
+    return _store_dup_same(_store_dup_features(a, stop), _store_dup_features(b, stop))
 
 
 def collapse_store_duplicates(items):
     """Keep the first fact of every near-duplicate group (callers sort
     best-first). Returns (kept, hidden); kept items are copies carrying
     `duplicates` (fact ids) — the input dicts are shared between sections. Facts are compared within their own
-    extra source (or the shared store): a fact of one source never hides a fact of another (3.9.0)."""
+    extra source (or the shared store): a fact of one source never hides a fact of another (3.9.0).
+
+    A fact is compared only with the kept ones that have every key it asks for — the others the rule is sure to
+    refuse. Comparing each with each, a night after an import of thousands of facts did not end within the gate's
+    timeout, and so every night while they were new (review of 2026-12-22)."""
     kept, hidden = [], []
+    stop, features = _store_dup_stop(), []  # features[n] is of kept[n]
+    holding = defaultdict(set)  # (extra source, key) -> the kept facts that have it, by their place in `kept`
     for s in items:
-        for k in kept:
-            if k.get("extra_source") == s.get("extra_source") and _store_duplicates(k["content"], s["content"]):
-                k.setdefault("duplicates", []).append(s["fact_id"])
-                hidden.append(s)
-                break
-        else:
-            kept.append(dict(s))
+        source, f = s.get("extra_source"), _store_dup_features(s["content"], stop)
+        if f.asks:
+            lists = sorted((holding.get((source, key), ()) for key in f.asks), key=len)
+            near = set(lists[0]).intersection(*lists[1:])
+        else:  # stopwords only: a twin shares some of the words
+            near = set().union(*(holding.get((source, ("w", w)), ()) for w in f.words))
+        twin = next((n for n in sorted(near) if _store_dup_same(f, features[n])), None)
+        if twin is not None:
+            kept[twin].setdefault("duplicates", []).append(s["fact_id"])
+            hidden.append(s)
+            continue
+        for key in f.keys:
+            holding[source, key].add(len(kept))
+        kept.append(dict(s))
+        features.append(f)
     return kept, hidden
 
 
@@ -3960,7 +4000,7 @@ def trust_feedback_items(suppressed, rejected, fact_source_name, floor=None):
 # messages that do not negate them — offered to `fact_feedback(action="confirmed")`, at most CONFIRM_CAP a night. One
 # mention is a topic, not an agreement; "Илья не переехал" mentions the fact it denies, so a message whose polarity
 # differs from the fact's never counts. A fact the store already counts a confirmation of within CONFIRM_REST_DAYS
-# rests.
+# rests, and the words said before its last confirmation never count again.
 CONFIRM_MIN_DAYS = 2
 CONFIRM_CAP = 10
 # An agent's conclusion people seem to say again is a question to the person (`confirm_ask`, finding 6 of the review
@@ -3995,16 +4035,33 @@ def recent_confirmations(db, rest_days=CONFIRM_REST_DAYS, now=None):
         return None
 
 
+def last_confirmations(db):
+    """{fact_id: when it was last confirmed (epoch seconds)} of the store; {} without the confirmations table. The
+    provider drops these rows when the fact's text changes, so they are of the text it holds now. Read-only."""
+    if not db or not os.path.exists(db):
+        return {}
+    try:
+        with contextlib.closing(_conn(db)) as conn:
+            rows = [(fid, _parse_ts(at)) for fid, at in conn.execute(
+                "SELECT fact_id, MAX(confirmed_at) FROM fact_confirmations GROUP BY fact_id")]
+    except sqlite3.Error:
+        return {}
+    return {fid: at.timestamp() for fid, at in rows if at is not None}
+
+
 _NOT_READ = object()  # "the caller did not read the confirmations" (not the YAML scanner's _UNREAD)
 
 
 @_message_pass
 def confirm_items(safe, messages, by_store, fact_source_name, db=None, rules=None, now=None, veto=None,
-                  rested=_NOT_READ, counted=None):
+                  rested=_NOT_READ, counted=None, last=None):
     """Facts of the main store that people said again on different days (see CONFIRM_MIN_DAYS). Only for the
     holographic source with the confirmations table; chat-store facts get no call (a cron session cannot reach a
     chat's database). The pass itself never writes the store. *rested*: the store's recent confirmations when
-    the caller read them already (None: no confirmations table); *veto* / *counted* as in corroborate."""
+    the caller read them already (None: no confirmations table); *veto* / *counted* as in corroborate. *last*
+    ({fact_id: epoch seconds}, last_confirmations): words said before a fact's last confirmation do not count — the
+    messages are read for 60 days and a confirmation rests for 30, so the same words raised the trust twice
+    (review of 2026-12-22)."""
     if fact_source_name != "holographic":
         return []
     if rested is _NOT_READ:
@@ -4021,8 +4078,10 @@ def confirm_items(safe, messages, by_store, fact_source_name, db=None, rules=Non
         wide = _is_wide(tokens)
         if not stems:
             continue
-        days = set()
+        days, answered = set(), (last or {}).get(s["fact_id"])
         for m in messages_for(s, messages, by_store):
+            if answered is not None and m["ts"] <= answered:
+                continue
             if (corroborate(tokens, [m], rules=rules, veto=veto, fact_id=s["fact_id"])[0]
                     and len(stems & (_message_data(m).wide_stems() if wide else _message_data(m).stems()))
                     / len(stems) >= CONFIRM_MIN_COVERAGE
@@ -6080,8 +6139,9 @@ BUCKETS = ("new_facts", "fact_decays", "conflicts", "promotions", "trust_feedbac
 
 class DecisionInputs(namedtuple("DecisionInputs", "now today window_days rules facts messages by_store memory_text "
                                 "staged_text pending_writes rejected recent_confirmations feedback_floor "
-                                "fact_source seen messages_unavailable facts_unreadable extra_unread",
-                                defaults=(None, ()))):
+                                "fact_source seen messages_unavailable facts_unreadable extra_unread "
+                                "last_confirmed foreign_store",
+                                defaults=(None, (), types.MappingProxyType({}), False))):
     """Everything the night's decisions read from the world, read once (3.3.0). `_decide` reads nothing else — no
     clock, database, environment or config file; it reads the settings, which must not change while it runs
     (`settings_fingerprint`). `seen` is a copy: deciding never marks anything shown. `recent_confirmations`: a
@@ -6089,6 +6149,7 @@ class DecisionInputs(namedtuple("DecisionInputs", "now today window_days rules f
     could not be read (None when it was) — `facts` is then empty. `extra_unread`: the labels of the extra fact
     sources not read tonight (every one when the fact store failed first). `messages_unavailable`: state.db was busy
     or locked (`load_messages` gave None) — `messages` is empty, and that says nothing about what people said.
+    `last_confirmed`: last_confirmations. `foreign_store`: reads_foreign_store — no item gets a call.
 
     A named tuple, not a dataclass: under `from __future__ import annotations` a dataclass looks its module up in
     sys.modules, so a script that loaded dream.py by path without registering it failed to load it at all (3.3.1)."""
@@ -6128,7 +6189,9 @@ def load_inputs(window_days, corr_days, mem_md, rejected_state_path=None, seen_s
         recent_confirmations=None if rested is None else frozenset(rested),
         feedback_floor=feedback_floor(source), fact_source=source,
         seen=copy.deepcopy(load_seen(seen_state_path) if seen is None else seen), messages_unavailable=unavailable,
-        facts_unreadable=unreadable, extra_unread=tuple(extra_unread))
+        facts_unreadable=unreadable, extra_unread=tuple(extra_unread),
+        last_confirmed=types.MappingProxyType(last_confirmations(fact_store_path()) if rested is not None else {}),
+        foreign_store=reads_foreign_store())
 
 
 class Decisions(namedtuple("Decisions", "scored suppressed quarantined expired expired_ids new_facts_window "
@@ -6250,7 +6313,9 @@ def _decide(inputs, vetoes=frozenset()):
     # retrieval. Shown at most once per cooldown, and never on a source without
     # the tool.
     # Chat-store facts get neither call: a cron session cannot reach a chat's database.
-    feedback_pending = trust_feedback_items([s for s in suppressed if _main_store_fact(s)], rejected, source,
+    # Nor does any fact when the pass reads another store than the provider's: the id is another fact there.
+    call_source = None if inputs.foreign_store else source
+    feedback_pending = trust_feedback_items([s for s in suppressed if _main_store_fact(s)], rejected, call_source,
                                             floor=inputs.feedback_floor)
     feedback_fresh = unseen(feedback_pending, seen_feedback, now, key=_feedback_key)
     # Only the shown slice is marked, so what the cap cuts off is not suppressed
@@ -6263,14 +6328,14 @@ def _decide(inputs, vetoes=frozenset()):
     # expired facts are not offered — `safe` already left them out. A fact the
     # agent found nothing for rests like any shown item instead of coming back
     # every night; one that got keywords simply leaves the list.
-    keywords_pending = keywords_needed_items([s for s in safe if _main_store_fact(s)], source)
+    keywords_pending = keywords_needed_items([s for s in safe if _main_store_fact(s)], call_source)
     keywords_fresh = unseen(keywords_pending, seen_keywords, now, key=_feedback_key)
     keywords_needed = keywords_fresh[:SETTINGS.KEYWORDS_CAP]
 
     # Facts people said again on different days (holographic >= 0.15.0): a confirmation is worth giving while the
     # agent is awake, never a reason to wake it.
-    confirm_pending = confirm_items(safe, all_messages, by_store, source, rules=inputs.rules, now=now,
-                                    veto=vetoes, rested=inputs.recent_confirmations,
+    confirm_pending = confirm_items(safe, all_messages, by_store, call_source, rules=inputs.rules, now=now,
+                                    veto=vetoes, rested=inputs.recent_confirmations, last=inputs.last_confirmed,
                                     counted=counted["confirm"])
     # An agent's conclusion (origin `inferred`) whose words people used again is not the agent's to confirm: a call
     # made by the agent itself read in the store as a person's confirmation, and the next nights promoted it to durable
@@ -7046,7 +7111,7 @@ def judge_score(labels_path):
                 if isinstance(rec, dict) and rec.get("id") in entries and rec.get("label") in ("S", "C", "U", "?"):
                     labels[rec["id"]] = rec["label"]
         report = J.readiness([dict(entries[i], label=labels[i]) for i in sorted(labels)],
-                             manifest.get("coverage") or {})
+                             manifest.get("coverage") or {}, primary=SETTINGS.JUDGE.providers[0])
         report["unlabeled"] = sorted(set(entries) - set(labels))
         if not report["unlabeled"]:
             os.remove(files.manifest)
@@ -7335,7 +7400,8 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
         "stats": {"facts": len([f for f in facts if not _extra_fact(f)]),  # the shared store and chat stores
                   "new_facts_reviewed": len(new_facts),
                   # holographic >= 0.8.0: the store takes change / end / correct / forget (SKILL.md, step 7).
-                  "fact_history": fact_history_supported(),
+                  # Not when the agent's tools reach another store than the one read here.
+                  "fact_history": fact_history_supported() and not inputs.foreign_store,
                   "new_facts_window": len(new_facts_window),
                   "messages_window": len(messages),
                   "promotions": len(promotions), "ephemeral_events": len(ephemeral_events),

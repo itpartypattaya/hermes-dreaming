@@ -542,7 +542,7 @@ judged pair per fact, each line only `{"id", "fact", "message"}`. Label every li
 `dream.py --judge-score labels.jsonl`. It answers `ready` when the upper 95 % bound of wrong vetoes is at most 10 %,
 of lost confirmations at most 20 %, coverage at least 90 % and no wrong veto changed a decision; `not_ready` when
 the lower bound of wrong vetoes is over 10 %; otherwise `continue` — label more. When the fallback gave over a fifth
-of the verdicts, each provider has to pass on its own. Switch `mode` to `veto` only on `ready`.
+of the verdicts, each provider in `judge.providers` has to pass on its own, the first one too. Switch `mode` to `veto` only on `ready`.
 
 ## Using it by hand
 
@@ -604,7 +604,7 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
 | `trust_private_chats`, `trust_sessions_without_chat` | whether a DM, and a session with no chat metadata, count as human speech (both default `true`) |
 | `agent_names`, `extra_stopwords` | noise words for the tokenizer |
 | `alias_rules` | declarative "same fact, other words" rules — `{"fact": [["a","b"],["c"]], "memory": [["x"]]}` |
-| `fact_source`, `fact_store_path`, `fact_table`, `fact_columns` | where candidate facts come from (above). Env: `DREAM_FACT_SOURCE`, `DREAM_FACT_STORE` |
+| `fact_source`, `fact_store_path`, `fact_table`, `fact_columns` | where candidate facts come from (above). Env: `DREAM_FACT_SOURCE`, `DREAM_FACT_STORE`. With holographic leave `fact_store_path` out: a store other than the one it writes to is only reviewed — no confirmation, trust vote, keywords, change or extraction |
 | `extra_fact_sources` | more fact stores read beside the main one, read-only, their facts labelled `<label>#<id>` — see [Extra fact sources](#extra-fact-sources). Absent: nothing changes |
 | `durable_memory_paths` | files that already are memory (dedupe targets) |
 | `memory_char_limits` | char limits of MEMORY.md / USER.md. **Leave it out** and the limits are read from Hermes' own `memory.memory_char_limit` / `user_char_limit`; the example's numbers are the core defaults and will misreport an install that raised them |

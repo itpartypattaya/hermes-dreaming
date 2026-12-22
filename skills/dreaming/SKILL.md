@@ -283,7 +283,7 @@ in each of them (`references/scoring.md`, "Every language").
    so confirm nothing and ask again about the new text; a no is a human answer like
    any other (was wrong → `correct`, no longer true → `end`). Never confirm one on your own; at most 3 a
    night, and an unanswered one rests like any question. A fact the store counted a confirmation of in the
-   last 30 days is not offered; at most 10 a night. No `confirmed` action on `fact_feedback` (an older
+   last 30 days is not offered, and words said before its last confirmation never count again; at most 10 a night. No `confirmed` action on `fact_feedback` (an older
    provider) → skip the section silently; the section is empty anyway when the store has no
    confirmations table. In the report: one line with the count, no ids.
 7e. **`duplicate_pairs` — "merge?" (holographic ≥ 0.19.0).** Each item is a pair of facts of the store that look
