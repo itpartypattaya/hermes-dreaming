@@ -309,9 +309,23 @@ def check_fact_source(home, dream, r):
         _check_holographic_settings(home, dream, r)
 
 
+def _last_night_keys(home, dream):
+    """(date, {provider: bool}) of the last night the judge ran: what the night itself had. A terminal's environment
+    is not the night's, and .env is not read. ("", {}) when that is not known: before the first such night, from a file
+    of 3.16 or older, from one that cannot be read."""
+    path = dream.SETTINGS.CONFIG["state"].get("judge_health")
+    try:
+        nights = dream._read_state_file(str(Path(home, os.path.expanduser(path))))[0].get("nights") if path else None
+    except OSError:
+        nights = None
+    last = nights[-1] if isinstance(nights, list) and nights and isinstance(nights[-1], dict) else {}
+    keys = last.get("keys")
+    return str(last.get("date") or ""), keys if isinstance(keys, dict) else {}
+
+
 def check_judge(home, dream, r):
     """The optional cloud judge (3.3.0): off sends nothing; on, say to whom, from which chats, and whether each
-    provider's key is there (never its value). A section the pass refuses is a problem: the judge stays off."""
+    provider's key was there last night (never its value). A section the pass refuses is a problem: the judge stays off."""
     js = dream.SETTINGS.JUDGE
     if js.problem:
         r.bad(f"{js.problem} — the cloud judge stays off until dreaming.json is fixed")
@@ -320,60 +334,33 @@ def check_judge(home, dream, r):
         r.ok("cloud judge off (the default): nothing leaves this machine")
         return
     judge = dream._load_judge()
-    keyed = []
+    day, had = _last_night_keys(home, dream)
     for p in js.providers:
-        env = judge.PROVIDERS[p]["env"]
-        # Only the .env line counts: Hermes keeps provider keys out of the environment of cron scripts, and
-        # terminal.env_passthrough refuses them too, so a key exported here is not there at night.
-        if judge.env_file_key(env, str(home)):
-            keyed.append(p)
-        elif (os.environ.get(env) or "").strip():
-            r.warn(f"cloud judge: {env} is set in this terminal only — Hermes keeps provider keys out of cron "
-                   f"scripts, so the nightly pass reads it from {home / '.env'} alone and {p} is off every night; "
-                   f"put the line there")
-        else:
-            r.warn(f"cloud judge: no {env} in {home / '.env'} — {p} is off every night")
+        name = judge.PROVIDERS[p]["env"]
+        how = f"put {name} into {home / '.env'} and its name into terminal.env_passthrough of config.yaml"
+        if p not in had:
+            r.warn(f"cloud judge: no night has said yet whether it has the key of {p}, and this check reads no .env. "
+                   f"If you have not done it: {how}")
+        elif not had[p]:
+            r.warn(f"cloud judge: the last night ({day}) had no {name}, so {p} was off. Unless done since: {how} "
+                   f"({judge.PROVIDERS[p]['shared_env']} never reaches a cron script)")
     chats = ("the trusted and private chats" if js.send_trusted
              else ", ".join(sorted(js.send_from)) or "no chat")
     r.ok(f"cloud judge {js.mode}: asks {' then '.join(js.providers)}; may send the fact and the person's own "
          f"words from {chats}, sources {', '.join(sorted(js.send_sources)) or 'none'}"
          + (", sessions without a chat" if js.send_no_chat_sessions else ""))
-    if not keyed:
-        r.bad("cloud judge: no provider has a key — every night is degraded and the agent is alerted")
+    if all(had.get(p) is False for p in js.providers):
+        r.bad("cloud judge: no provider had a key last night — such a night is degraded and the agent is alerted")
     if not js.send_sources or not (js.send_trusted or js.send_from or js.send_no_chat_sessions):
         r.warn("cloud judge: send_from / send_sources leave nothing to send — nothing is judged")
 
 
-def _same_setting(a, b):
-    if b is None:
-        return False
-    if a == b:
-        return True
-    norm = lambda p: os.path.normcase(os.path.abspath(os.path.expanduser(p)))  # noqa: E731
-    return norm(a) == norm(b)
-
-
-def check_terminal_settings(home, dream, r):
-    """DREAM_* settings exported in this terminal that the night will not see. The gates run in the gateway's
-    environment, which loads <home>/.env, not in this terminal's; the same value in .env is what the night sees too
-    and is not named (agent-dreaming 0.8.3 warned about such a variable and had to take it back)."""
-    env_file = home / ".env"
-    file_key = dream._load_judge().env_file_key
-    for name in sorted(n for n in os.environ if n.upper().startswith("DREAM_")):
-        here = os.environ[name].strip()
-        if not here:
-            continue
-        there = file_key(name, str(home))
-        if _same_setting(here, there):
-            continue
-        if name.upper() == "DREAM_CONFIG":
-            night = f"reads {there or home / 'dreaming.json'} instead"
-        else:
-            night = f"uses {there!r} from there" if there else "runs without it"
-        where = f"to another value than in {env_file}" if there else "in this terminal only"
-        r.warn(f"{name} is set {where} — the cron gates run in Hermes' environment, which reads {env_file}, not "
-               f"this terminal, so the night {night}. Put the line in {env_file} (or in the gateway service's "
-               "environment), or leave it out")
+def note_terminal_settings(home):
+    """DREAM_* settings of this terminal, named: the gates run in the gateway's environment, which loads <home>/.env,
+    not in this terminal's. A note, not a warning: the same line may be in .env, which is not read here."""
+    for name in sorted(n for n in os.environ if n.upper().startswith("DREAM_") and os.environ[n].strip()):
+        print(f"  -- {name} is set in this terminal; the night takes it only from {home / '.env'} or the gateway "
+              "service's environment, so it has to be there too")
 
 
 def _load_install_cron(home):
@@ -491,7 +478,7 @@ def main(argv=None):
     if not cfg.exists():
         check_config(cfg, args.check, r)
     dream = _load_dream(home, cfg)
-    check_terminal_settings(home, dream, r)
+    note_terminal_settings(home)
     check_dry_run(dream, cfg, r)
     check_core(home, r)
     check_fact_source(home, dream, r)

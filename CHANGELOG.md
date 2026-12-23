@@ -3,6 +3,23 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## Unreleased
+
+Only for those who turned the cloud judge on; it is off by default. **After this update the judge has no key until you
+do the step below**: the nights run on the rules alone, and the third such night raises an alert that says what to do.
+
+### Changed
+- **The plugin no longer reads `.env`; the judge's keys come through Hermes.** Rule 11 of the Hermes plugin catalog
+  forbids reading that file. The keys have names of their own now, `DREAMING_OPENROUTER_API_KEY` and
+  `DREAMING_OPENAI_API_KEY`: put the values in `~/.hermes/.env` and the names in `terminal.env_passthrough` of
+  `config.yaml`. `OPENROUTER_API_KEY` / `OPENAI_API_KEY` cannot be passed to a cron script this way and work only for a
+  pass run by hand in a shell that has them. A listed variable is visible to the agent's terminal too: use a separate key
+  with a small limit.
+- **`install.py --check` says whether the last night had each key** instead of looking in `.env`. The judge's health file
+  keeps a yes or no per provider for it, never a key. Before the first such night the check says that it cannot know.
+- `install.py` still names `DREAM_*` settings of the terminal it runs in, now as a note: it no longer compares them with
+  the lines in `.env`.
+
 ## 3.16.1 — 2026-12-23
 
 One fix of the duplicate question. No new setting, no change of prompts, gates or stored state. The copy of the credential

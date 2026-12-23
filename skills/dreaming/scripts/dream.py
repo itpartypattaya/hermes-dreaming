@@ -226,8 +226,9 @@ DEFAULT_CONFIG = {
     # `send_sources` — the session sources (e.g. "telegram"); `send_fact_stores` — promoted chat stores whose
     # facts' text may be sent (as in chat_stores.promote_from); `send_no_chat_sessions` — sessions without a chat.
     # Only the fact's text and the person's own words are sent (no reply quote, link, id, sender or time) — to
-    # OpenRouter (model Jev by TypeSafe) and, listed second, to OpenAI as the fallback. Keys: OPENROUTER_API_KEY /
-    # OPENAI_API_KEY in the environment or in $HERMES_HOME/.env. `max_cost_usd` is a soft cap per night.
+    # OpenRouter (model Jev by TypeSafe) and, listed second, to OpenAI as the fallback. Keys:
+    # DREAMING_OPENROUTER_API_KEY / DREAMING_OPENAI_API_KEY in Hermes' .env, both names listed in
+    # terminal.env_passthrough of config.yaml. `max_cost_usd` is a soft cap per night.
     "judge": {"mode": "off", "providers": ["jev"], "tau": 0.5, "send_from": [], "send_sources": [],
               "send_fact_stores": [], "send_no_chat_sessions": False, "max_attempts": 250, "max_cost_usd": 0.05},
     "state": {"asked": "cache/dream-asked.json",
@@ -6943,7 +6944,7 @@ def _judge_pass(inputs, d, jrun, now):
             # read at all raises, and costs the judge's night, not the dream's.
             cache = _load_state_file(jrun.files.cache) if jrun.live else _read_state_file(jrun.files.cache)[0]
         night = J.judge(items, js.providers, js.tau, js.max_attempts, js.max_cost_usd, jrun.deadline, cache, now,
-                        live=jrun.live and replay is None, replay=replay, home=HOME)
+                        live=jrun.live and replay is None, replay=replay)
     except Exception as exc:  # noqa: BLE001 — the judge is optional: whatever it meets must not cost the night
         # Only the type: a message may quote what came back. No verdicts, so the night is degraded below.
         print(f"[dream] warn: the cloud judge failed ({type(exc).__name__}) — no verdicts tonight, the rules "
@@ -7086,7 +7087,7 @@ def _judge_write(files, jn, now, generated_at):
         if files.health:
             health = J.health_record(_load_state_file(files.health),
                                      now.astimezone(SETTINGS.LOCAL_TZ).date().isoformat(), jn["reason"] is not None,
-                                     jn["reason"])
+                                     jn["reason"], J.night_keys(js.providers))
             alert = J.health_alert(health, now)
             _write_private(files.health, json.dumps(health, ensure_ascii=False))
     except OSError as e:

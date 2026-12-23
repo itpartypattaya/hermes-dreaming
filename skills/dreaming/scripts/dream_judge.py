@@ -11,9 +11,8 @@ Phase 0 of the plan measured the judge on exactly the question below (INSTRUCTIO
 on it: tau 0.50 holds for these words only — change them and it has to be measured again.
 
 Providers: Jev (OpenRouter's decisions API, model by TypeSafe) and OpenAI's decisions API. HTTPS, no proxy, no
-redirects; the endpoints are constants, not settings. The API key comes from the environment, else from its one
-line in $HERMES_HOME/.env (Hermes strips provider keys from the environment of cron scripts); it goes in one
-request header and nowhere else.
+redirects; the endpoints are constants, not settings. The API key comes from the environment, where Hermes puts it
+(`terminal.env_passthrough`); no file is read for it. It goes in one request header and nowhere else.
 
 No file is written here: dream.py reads and writes the cache, the journal of sent pairs and the health record (with
 its private writer, and its forget sweep cleans them while this file is not loaded); this file says what goes in
@@ -27,7 +26,6 @@ import json
 import math
 import os
 import random
-import re
 import time
 import urllib.error
 import urllib.request
@@ -46,9 +44,10 @@ JEV_KEYS = {"A": "confirms", "B": "contradicts", "C": "unrelated"}
 PROVIDERS = {
     # OpenRouter reports the charge of a call in usage.cost (USD). The data reaches OpenRouter and TypeSafe.
     "jev": {"url": "https://openrouter.ai/api/alpha/decisions", "model": "typesafe/jev-1.14",
-            "env": "OPENROUTER_API_KEY"},
+            "env": "DREAMING_OPENROUTER_API_KEY", "shared_env": "OPENROUTER_API_KEY"},
     # OpenAI's price list of 22.10.2026: $0.10 per million input tokens, output free.
-    "openai": {"url": "https://api.openai.com/v1/decisions", "model": "gpt-6-luna", "env": "OPENAI_API_KEY",
+    "openai": {"url": "https://api.openai.com/v1/decisions", "model": "gpt-6-luna",
+               "env": "DREAMING_OPENAI_API_KEY", "shared_env": "OPENAI_API_KEY",
                "usd_per_input_token": 0.10 / 1e6},
 }
 
@@ -193,40 +192,18 @@ def cost_of(provider, data):
 # One night
 # ---------------------------------------------------------------------------
 
-def api_key(name, home=None):
-    """The key named *name*: the environment, else its line in <home>/.env (`NAME=value`, `export NAME=value`,
-    quoted or not). Only that line is read; nothing of it is ever printed."""
-    value = (os.environ.get(name) or "").strip()
-    if value:
-        return value
-    return env_file_key(name, home)
+def api_key(provider):
+    """The key of *provider* in this process's environment, or None. Its own name first (`env`): the one Hermes passes
+    to a cron script when `terminal.env_passthrough` lists it. Then the shared name (`shared_env`), for a pass run by
+    hand in a shell that has it: Hermes keeps that one from cron scripts whatever its config says. Never a file."""
+    names = PROVIDERS[provider]
+    return next((v for v in ((os.environ.get(names[n]) or "").strip() for n in ("env", "shared_env")) if v), None)
 
 
-def env_file_key(name, home):
-    """The value of *name* on its own line in <home>/.env, or None: what a cron script can read, since Hermes keeps
-    provider keys out of the environment of cron scripts. Nothing of it is ever printed."""
-    if not home:
-        return None
-    # Read as Hermes reads it (python-dotenv): a BOM is no part of the first name, a quoted value may have a comment
-    # after it, and of two lines the last one counts. The first line, quotes and all, used to be taken: `KEY="…" # …`
-    # sent the quotes to the provider (401), and a key below an empty `KEY=` was never found (review of 2026-11-17).
-    found = None
-    try:
-        with open(os.path.join(home, ".env"), encoding="utf-8-sig") as f:
-            for line in f:
-                line = line.strip()
-                if line.startswith("export "):
-                    line = line[len("export "):].lstrip()
-                key, sep, value = line.partition("=")
-                if not sep or key.strip() != name:
-                    continue
-                value = value.strip()
-                quoted = re.match(r"""(["'])(.*?)\1(?:\s+#.*)?$""", value)
-                value = quoted.group(2).strip() if quoted else value.split(" #", 1)[0].strip()
-                found = value or None
-    except (OSError, UnicodeDecodeError):
-        return None
-    return found
+def night_keys(providers):
+    """{provider: whether its own key is in this environment}, for the health record: `install.py --check` goes by it.
+    The shared name does not count: only a pass run by hand has it."""
+    return {p: bool((os.environ.get(PROVIDERS[p]["env"]) or "").strip()) for p in providers}
 
 
 class Budget:
@@ -324,7 +301,7 @@ Night = namedtuple("Night", "verdicts sends attempts cost_usd cache_hits outcome
 
 
 def judge(items, providers, tau, max_attempts=250, max_cost_usd=0.05, deadline=None, cache=None, now=None,
-          live=False, replay=None, home=None, opener=None):
+          live=False, replay=None, opener=None):
     """The night's verdicts on *items* (one per pair, sorted). A verdict in *cache* (dream.py read it) is taken
     first; with *replay* ({(provider, fact, words): recorded answer}) the recorded answers are, and nothing goes
     out; otherwise a pair goes out only when *live*. A pair goes to the first provider that is still on; when that
@@ -336,7 +313,7 @@ def judge(items, providers, tau, max_attempts=250, max_cost_usd=0.05, deadline=N
     budget = Budget(max_attempts, max_cost_usd, deadline)
     if live and replay is None:
         for p in providers:
-            keys[p] = api_key(PROVIDERS[p]["env"], home)
+            keys[p] = api_key(p)
             if not keys[p]:
                 off.add(p)
                 outcomes[p]["no_key"] += 1
@@ -460,7 +437,7 @@ def cache_merge(cache, updates, now, forgotten=frozenset(), ttl_days=TTL_DAYS):
 
 
 # ---------------------------------------------------------------------------
-# Health: {"nights": [{"date", "degraded", "reason"}], "alerted_at"}
+# Health: {"nights": [{"date", "degraded", "reason", "keys": {provider: bool}}], "alerted_at"}
 # ---------------------------------------------------------------------------
 
 ALERT_NIGHTS = 3
@@ -468,11 +445,11 @@ ALERT_COOLDOWN_DAYS = 7
 HEALTH_KEEP = 30
 
 
-def health_record(health, day, degraded, reason):
+def health_record(health, day, degraded, reason, keys):
     """The health file with tonight's night: one record a date (a second run that night replaces the first)."""
     nights = (health or {}).get("nights")
     nights = [n for n in (nights if isinstance(nights, list) else []) if isinstance(n, dict) and n.get("date") != day]
-    nights.append({"date": day, "degraded": bool(degraded), "reason": reason})
+    nights.append({"date": day, "degraded": bool(degraded), "reason": reason, "keys": keys})
     nights.sort(key=lambda n: str(n.get("date")))
     return dict(health or {}, nights=nights[-HEALTH_KEEP:])
 
@@ -500,11 +477,15 @@ def health_alert(health, now):
     if age is not None and age < ALERT_COOLDOWN_DAYS:
         return None
     health["alerted_at"] = now.isoformat(timespec="seconds")
-    reason = health["nights"][-1].get("reason") or "no verdicts"
+    last = health["nights"][-1]
+    reason = last.get("reason") or "no verdicts"
+    missing = [PROVIDERS[p]["env"] for p, there in (last.get("keys") or {}).items() if not there]
+    how = (f" No key reached the night under {' / '.join(missing)}: the line goes into Hermes' .env and the name into "
+           f"terminal.env_passthrough of config.yaml." if missing else "")
     return {"kind": "judge_degraded", "nights": streak,
             "message": (f"The cloud judge could not judge enough pairs for {streak} night(s) ({reason}) — the rules "
                         f"decided alone. Check the API keys, the network and the judge's limits "
-                        f"(`stats.judge` of the report).")}
+                        f"(`stats.judge` of the report).{how}")}
 
 
 # ---------------------------------------------------------------------------
