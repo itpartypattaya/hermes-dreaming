@@ -496,11 +496,29 @@ better on its own but added almost nothing as a veto — hence a cloud option, o
 "judge": {"mode": "shadow", "providers": ["jev", "openai"], "send_from": "trusted", "send_sources": ["telegram"]}
 ```
 
-Put the keys in `~/.hermes/.env` — Hermes keeps provider keys out of the environment of cron scripts (and
-`terminal.env_passthrough` refuses them), so the nightly judge reads its own line (`OPENROUTER_API_KEY=…`,
-`OPENAI_API_KEY=…`) and no other; a key exported only in your shell works for a pass you run by hand, never at night.
-A key is never printed, logged or written anywhere. `install.py --check` then shows the mode, where pairs may go and
-whether the night has each key (a key only in the terminal it runs in is named as such), never its value. A section that breaks the schema turns the judge off and says why.
+The judge has key names of its own. Put the values in `~/.hermes/.env`:
+
+```
+DREAMING_OPENROUTER_API_KEY=…
+DREAMING_OPENAI_API_KEY=…
+```
+
+and list the names in `~/.hermes/config.yaml`, so that Hermes passes them to cron scripts:
+
+```yaml
+terminal:
+  env_passthrough:
+    - DREAMING_OPENROUTER_API_KEY
+    - DREAMING_OPENAI_API_KEY
+```
+
+The usual `OPENROUTER_API_KEY` / `OPENAI_API_KEY` do not work at night: Hermes keeps them from every script it starts,
+and the list cannot let them through. In your own shell they do, for a pass you run by hand. A listed variable is also
+visible to the commands the agent runs in its terminal, so use a separate key with a small spending limit.
+
+The plugin never opens `.env`, and a key is never printed, logged or written anywhere. `install.py --check` shows the
+mode, where pairs may go and whether the last night had each key; before the first night with the judge on it says that
+it cannot know yet. A section that breaks the schema turns the judge off and says why.
 
 ### What leaves the machine
 
@@ -637,8 +655,7 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
 - **Reads:** `state.db` (sessions and messages, opened read-only), the fact store (read-only, per-user
   and per-chat stores too), the memory files, `dreaming.json` and `config.yaml`, the approval queue
   (`pending/memory`), `scripts/holo_screen.py`, `dream_lang.py` and `dream_yaml.py` next to it; the forget
-  sweep also `cron/jobs.json` and the dream jobs' logs; with the judge on, its keys' own lines in `.env`
-  (nothing else of it).
+  sweep also `cron/jobs.json` and the dream jobs' logs. Never `.env`: the judge's keys come from the environment.
 - **Script writes:** `~/.hermes/cache/dream*.json` (the night's payload `dream.json`, cooldowns, questions,
   reject list, snapshot, extraction cursor, diary index of line hashes, sweep state; with the judge on, its
   `dream-judge*` files; mode 0600) and a lock
