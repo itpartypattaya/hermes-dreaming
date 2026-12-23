@@ -3,6 +3,20 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.17.1 — 2026-12-23
+
+The copy of the credential screen is holographic 0.58.1's (`d2d0657`; 0.54.4's before). No new setting, no change of
+prompts, gates or stored state.
+
+### Changed
+- **The night holds back more secrets**: a fact, a memory entry or a message with a Hugging Face or an npm token, a login
+  and its password after `credentials:`, a password, a token or a PIN said in a sentence with whose it is in between
+  ("Password of the club admin panel …"), or a bank card's number beside the word "card". Its text is not shown, and it is
+  not offered for durable memory.
+- **It no longer holds back** an address in Alaska (`Anchorage, AK 99501`) or `SORT_KEY=created_at`.
+- The provider also refuses to store an order to an agent that nobody stands behind. That rule is about storing, not
+  recalling; the night does not apply it, as before.
+
 ## 3.17.0 — 2026-12-23
 
 Only for those who turned the cloud judge on; it is off by default. **After this update the judge has no key until you
