@@ -3,7 +3,7 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
-## Unreleased
+## 3.17.0 — 2026-12-23
 
 Only for those who turned the cloud judge on; it is off by default. **After this update the judge has no key until you
 do the step below**: the nights run on the rules alone, and the third such night raises an alert that says what to do.
