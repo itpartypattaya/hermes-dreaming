@@ -3,6 +3,18 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.17.2 — 2026-12-24
+
+The copy of the credential screen is holographic 0.59.2's (`7b73551`; 0.58.1's before). No new setting, no change of
+prompts, gates or stored state.
+
+### Changed
+- **The night holds back more secrets**: a login and its password after what they open ("Доступ к серверу: admin/…",
+  "Учётка vera/…", "Login: admin/…"), and a password or a key shaped like a name when nothing in the sentence says that a name
+  is what it is ("Пароль сервера … работает").
+- The dream's own rule on passwords is as before, and stricter: a fact that names the manager a password is kept in
+  ("… пароль от Wi-Fi в KeePassXC2") is stored by the provider now, and still not offered by the night.
+
 ## 3.17.1 — 2026-12-23
 
 The copy of the credential screen is holographic 0.58.1's (`d2d0657`; 0.54.4's before). No new setting, no change of
