@@ -1,4 +1,4 @@
-"""The screen of holographic 0.58.0 in the dream's own check (classify_unsafe): a fact, a memory entry or a message it calls
+"""The screen of holographic 0.58 (0.58.1: the same decisions, faster) in the dream's own check (classify_unsafe): a fact, a memory entry or a message it calls
 unsafe is not offered for durable memory, and the report hides its text.
 
 - What the dream carried on until now is held back: Hugging Face and npm tokens, a login and its password after

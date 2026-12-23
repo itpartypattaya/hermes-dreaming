@@ -5,7 +5,7 @@ is the one in `plugin.json`.
 
 ## 3.17.1 — 2026-12-23
 
-The copy of the credential screen is holographic 0.58.0's (`dbb320a`; 0.54.4's before). No new setting, no change of
+The copy of the credential screen is holographic 0.58.1's (`d2d0657`; 0.54.4's before). No new setting, no change of
 prompts, gates or stored state.
 
 ### Changed

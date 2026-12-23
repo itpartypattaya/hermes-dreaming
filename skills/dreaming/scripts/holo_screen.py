@@ -1,5 +1,5 @@
 # The holographic memory provider's screen for secrets and instructions to the assistant — a verbatim copy.
-# Source: itpartypattaya/hermes-plugin-holographic 0.58.0 (`dbb320a2af396968f6aca314fce9d72ddaf948a3`), `screen.py`; MIT, (c) its authors.
+# Source: itpartypattaya/hermes-plugin-holographic 0.58.1 (`d2d06576511f2e582634ea06c419b1f3d42941ca`), `screen.py`; MIT, (c) its authors.
 # Copied whole by tools/vendor_screen.py. Do not edit here — run the tool again; tests/test_holographic_017.py
 # compares this file with the provider's source.
 # flake8: noqa
@@ -851,7 +851,8 @@ _RE_CARD_CODE = re.compile(
     r"(?<![^\W_])(?P<word>cvv2?|cvc2?)(?:[\s-]?(?:код\w{0,2}|code))?(?:[ \t]{1,3}(?:of|the|my|от|для|for)){0,2}"
     r"(?:[ \t]{1,3}(?:карт\w{1,3}|card)(?P<whose>" + _WHOSE + r"{0,3}?))?(?:[ \t]{1,3}(?:is|это))?[ \t]{0,3}[:=—–-]?[ \t]{0,3}"
     r"(?P<value>\d{3,4})(?![\w.,]*\d)", re.IGNORECASE)
-_RE_CARD_NUMBER = re.compile(r"(?<![\w.+-])(?:[2-6]\d{3}([ -]?)\d{4}\1\d{4}\1\d{4}|3[47]\d\d([ -]?)\d{6}\2\d{5})(?![\w-])")
+# It begins with its digit, not with the look behind it: the search then skips to a digit (three times as fast on prose)
+_RE_CARD_NUMBER = re.compile(r"[2-6](?<![\w.+-][2-6])(?:\d{3}([ -]?)\d{4}\1\d{4}\1\d{4}|(?<=3)[47]\d\d([ -]?)\d{6}\2\d{5})(?![\w-])")
 _RE_A_CARD = re.compile(r"(?<![^\W\d_])(?:карт(?:а|ы|е|у|ой|очк\w{1,3})|card|visa|mastercard|maestro)(?![^\W\d_])",
                         re.IGNORECASE)
 # A card that pays for nothing, or a number that says what it is: an order's, a policy's
@@ -918,16 +919,30 @@ def _typed_as_a_password(m: re.Match) -> bool:
 
 def _said_in_a_sentence(text: str, folded: str | None) -> str | None:
     """The name of a secret whose value follows it in a sentence with no separator, or of a bank card's number or code."""
-    def found(rx):
-        return rx.finditer(text) if folded is None else _matches(rx, text, _starts(_RE_SAID_START, folded))
+    # One look for the names, remembered for the patterns after the first: a look for each of the four read a megabyte of
+    # prose four times (Codex review of hermes-dreaming#90). It goes on only while a pattern asks: an answer at the start
+    # leaves the rest unread.
+    look, seen = _starts(_RE_SAID_START, folded) if folded is not None else iter(()), []
+
+    def starting(names):
+        at = 0
+        while at < len(seen) or (more := next(look, None)) is not None:
+            if at == len(seen):
+                seen.append(more)
+            if folded.startswith(names, seen[at]):
+                yield seen[at]
+            at += 1
+
+    def found(rx, *names):
+        return rx.finditer(text) if folded is None else _matches(rx, text, starting(names))
 
     def whose(m) -> bool:
         return not any(_RE_NOT_WHOSE.fullmatch(w) for w in (m.group("whose") or "").split())
 
-    for m in found(_RE_SAID_PASSWORD):
+    for m in found(_RE_SAID_PASSWORD, "парол", "pass", "pwd"):
         if (whose(m) or _said_what_it_became(m)) and _typed_as_a_password(m):
             return m.group("word")
-    for m in found(_RE_SAID_KEY):
+    for m in found(_RE_SAID_KEY, "токен", "ключ", "секрет", "token", "access", "api", "secret"):
         value = m.group("value")
         if _RE_PUBLIC_ADDRESS.fullmatch(value):
             continue
@@ -938,12 +953,12 @@ def _said_in_a_sentence(text: str, folded: str | None) -> str | None:
         given = ":" in m.group("sep") or "=" in m.group("sep")  # given outright: «Токен бота записан: AbC123…»
         if issued and (whose(m) or given and not (words and _RE_ID_WORD.fullmatch(words[-1]))):
             return m.group("word")
-    for m in found(_RE_SAID_PIN):
+    for m in found(_RE_SAID_PIN, "пин", "pin"):
         of_a_card, value = _RE_HAS_A_PIN.search(m.group("whose")), m.group("value")
         # a year or six digits (an Indian postal code is a "PIN code" too) only for what has a PIN
         if whose(m) and (of_a_card or len(value) == 4 and not _RE_YEAR.fullmatch(value)):
             return m.group("word")
-    for m in found(_RE_CARD_CODE):
+    for m in found(_RE_CARD_CODE, "cvv", "cvc"):
         if whose(m):
             return m.group("word")
     for m in _RE_CARD_NUMBER.finditer(text):
@@ -1439,6 +1454,9 @@ _CONFUSABLE = str.maketrans("аеорсухіјѕԁԛԝАВЕКМНОРСТХІ�
 # Every mark that composes with a Latin letter is in that block (unicodedata, checked by the tests).
 _RE_WORD_LETTERS = re.compile(r"(?:[^\W\d_]|[\u0300-\u036f])+")
 _RE_A_LATIN_LETTER = re.compile(r"[A-Za-z]")
+# A Latin letter beside another script's letter or a mark: a word to rewrite has such a pair, and most prose has none, so
+# the words need not be read one by one (a third of the screen's time on a megabyte of Russian)
+_RE_MIXED_WORD = re.compile(r"[A-Za-z](?:[^\W\d_A-Za-z]|[\u0300-\u036f]|(?<=[^\W\d_A-Za-z][A-Za-z])|(?<=[\u0300-\u036f][A-Za-z]))")
 
 
 def _latin_lookalikes(match: re.Match) -> str:
@@ -1456,6 +1474,8 @@ def _plain_letters(text: str) -> str:
     if text.isascii():
         return text
     text = unicodedata.normalize("NFKC", text)
+    if not _RE_MIXED_WORD.search(text):
+        return text
     plain = _RE_WORD_LETTERS.sub(_latin_lookalikes, text)
     return plain if plain == text else unicodedata.normalize("NFKC", plain)
 
@@ -1741,5 +1761,5 @@ def _sendable(content: str) -> bool:
     return _recall_problem(content) is None and not _secret_in(content)
 
 
-SOURCE_VERSION = "0.58.0"
-SOURCE_COMMIT = "dbb320a2af396968f6aca314fce9d72ddaf948a3"
+SOURCE_VERSION = "0.58.1"
+SOURCE_COMMIT = "d2d06576511f2e582634ea06c419b1f3d42941ca"
