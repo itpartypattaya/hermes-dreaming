@@ -3,6 +3,19 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.17.3 — 2026-12-24
+
+The copy of the credential screen is holographic 0.59.5's (`a9979f6`; 0.59.2's before). No new setting, no change of prompts, gates or
+stored state.
+
+### Fixed
+- **A password said after the place it is kept in is held back**: "The password is stored in KeePassXC2, it is …", "Пароль
+  хранится в KeePassXC2, он …", and the same in the other languages the screen knows. The night could offer such a fact for
+  durable memory, and the report could show it.
+
+### Changed
+- A comment of the copy names an invented person, not a real one.
+
 ## 3.17.2 — 2026-12-24
 
 The copy of the credential screen is holographic 0.59.2's (`7b73551`; 0.58.1's before). No new setting, no change of
