@@ -8,7 +8,7 @@
 
 ![hermes-dreaming — nightly memory consolidation for Hermes Agent](docs/banner.png)
 
-*[Русская версия](README.ru.md)*
+**English** · [Русский](README.ru.md) · [中文](README.zh.md)
 
 Nightly, deterministic **memory consolidation ("dreaming")** for
 [Hermes Agent](https://github.com/NousResearch/hermes-agent), in the spirit of OpenClaw dreaming.
@@ -58,9 +58,11 @@ and the forget sweep beside it](docs/overview.png)
   and its full text, the source of the verbatim span `memory patch` changes (Hermes ≥ 0.22), plus an
   `old_text` anchor for the `memory replace` of Hermes 0.21.
 - **Screening.** Secrets and prompt-injection are quarantined — by the dream's own rules and by the holographic
-  provider's screen (credentials in its 18 languages, token shapes, environment assignments, instructions in any
-  language), which the provider applies only to what it stores and recalls next — dated events expire (dates
-  and event words in 15 languages, from «14 de noviembre» to 11月14日), near-identical facts in the store reach the agent once.
+  provider's screen (credentials in its 18 languages, a login with its password, a bank card number, token shapes,
+  environment assignments, instructions in any language), which the provider applies only to what it stores and recalls
+  next — dated events expire (dates and event words in 15 languages, from «14 de noviembre» to 11月14日), near-identical
+  facts in the store reach the agent once. The dream's own rule on passwords is the stricter one: a sentence that only
+  names where a password is kept may be held back too.
 - **A wake gate.** On a quiet night the cron job prints `{"wakeAgent": false}` and the model never
   starts. A memory file close to its char limit counts as work (`memory_pressure`) — the core
   refuses a write that does not fit, so otherwise facts stop being recorded until someone reads the error.
@@ -132,7 +134,9 @@ history boundary is not removed by retrying the same sweep. The skill does not r
 
 A "merge?" question (holographic ≥ 0.19.0) has a number that is never reused. "Yes D-17" → `fact_store merge`
 with the versions shown; a text that changed since makes the merge refuse (`changed_since`) and the question is
-asked anew. "They are different" → `dream-reject.py --not-duplicates D-17`, never asked again (`--undo D-17`); with
+asked anew. holographic ≥ 0.34.0 also refuses a merge that would lose a number, a version, a host, an address or a "not"
+that only the copy holds: the agent says what would be lost, and "D-17: merge, I know" merges anyway (`accept_loss`).
+"They are different" → `dream-reject.py --not-duplicates D-17`, never asked again (`--undo D-17`); with
 no terminal in the session the pair simply rests 180 days. A question the agent's report did not name comes back the
 next night. A merge is no forget: the diary keeps its lines, and only the skill's live state lets the copy go.
 
@@ -147,8 +151,9 @@ hermes plugins install hermes-dreaming      # the reviewed, pinned catalog entry
 hermes plugins enable hermes-dreaming
 ```
 
-Install **from the catalog, not from a URL** (see below). The cron jobs below are bound to this
-plugin's own skill, so they run exactly the copy you installed (and the catalog reviewed). Plugin
+Install **from the catalog, not from a URL** (see below). The catalog entry is a reviewed commit and may be a few
+releases behind this page; `plugin.json` in `~/.hermes/plugins/hermes-dreaming/` names the version you have. The cron
+jobs below are bound to this plugin's own skill, so they run exactly the copy you installed (and the catalog reviewed). Plugin
 skills are namespaced: since Hermes 0.21.6 the agent sees this one in its skill index as
 `hermes-dreaming:dreaming`; on older versions it finds it with `skills_list`. It loads the skill with
 `skill_view`.
@@ -172,7 +177,7 @@ python3 ~/.hermes/plugins/hermes-dreaming/skills/dreaming/scripts/install.py
 
 Hermes runs cron scripts only from `~/.hermes/scripts/` (a symlink is refused), so the installer
 copies the three gates there, seeds `~/.hermes/dreaming.json` from the example, does a dry run on
-throw-away copies of the state, and checks the fact source and the core. It is idempotent;
+throw-away copies of the state, and checks the core, the fact source, the cloud judge and the cron jobs. It is idempotent;
 `install.py --check` verifies without changing anything — run it after every update, since the copies
 in `scripts/` can drift from the skill. It also names a job Hermes will not fire: one due more than an hour ago
 (the gateway is not running cron) or one with no next run. `dream.py --nightly-status` answers the short
@@ -180,17 +185,23 @@ question "is a night coming?" (read-only; the agent runs it when you answer a dr
 
 ```text
 == hermes-dreaming installer ==
+   skill:       /home/you/.hermes/plugins/hermes-dreaming/skills/dreaming
+   HERMES_HOME: /home/you/.hermes
   ✓ dream-precheck.py in place and identical to the skill copy
   ✓ dream-extract-precheck.py in place and identical to the skill copy
   ✓ dream-forget-sweep.py in place and identical to the skill copy
-  ✓ config /home/you/.hermes/dreaming.json is valid JSON
+  ! seeded /home/you/.hermes/dreaming.json from the example — EDIT IT: timezone, trusted_chat_ids, agent_names
   ✓ dry run: fact source: holographic · facts: 0 · human messages in window: 0
   ✓ core gives cron jobs memory natively (Hermes >= 0.21) — the extraction job can use fact_store
   ✓ memory provider 'holographic', fact store present (/home/you/.hermes/memory_store.db)
-  ✓ holographic 0.17: cron jobs may write facts; forgotten facts are swept
+  ✓ holographic 0.59: cron jobs may write facts; forgotten facts are swept
   ✓ the fact store keeps origins and confirmations — items carry `origin`, the confirm section is on
+  ✓ cloud judge off (the default): nothing leaves this machine
+  -- night: missing dream-precheck.py — requires configuration (possibly intentionally skipped); run install_cron.py
+  -- extract: missing dream-extract-precheck.py — requires configuration (possibly intentionally skipped); run install_cron.py
+  -- sweep: missing dream-forget-sweep.py — requires configuration (possibly intentionally skipped); run install_cron.py
 
-== 9 ok, 0 warning(s), 0 problem(s) ==
+== 9 ok, 1 warning(s), 0 problem(s) ==
 ```
 
 **3. Edit the config** — the part nobody can do for you:
@@ -220,7 +231,8 @@ skill binding, and `install_cron.py --rebind` points the job at the current name
 `install_cron.py` updates existing jobs whose prompts exactly match a known shipped template for
 that job's role. Local edits (even whitespace), missing prompts and unknown templates are preserved
 with a warning: compare them with `DREAM_PROMPT` / `EXTRACT_PROMPT` in the installed script and
-migrate them manually. No Git checkout or separate migration state is needed. A job that loads
+migrate them manually. Since 3.16.0 a prompt of your own needs three things the stock one has: pass the `expect` of an item's `call` / `call_on_yes` to `fact_store`, handle `outdated` in
+`md_decays`, and in the extraction job pass `dates: "keep"` to `fact_store add`. No Git checkout or separate migration state is needed. A job that loads
 another skill than this install provides is reported; `--rebind` also points it at the right skill
 in place, preserving any other attached skills. Prompt synchronization does not require `--rebind`.
 By default, schedules, delivery, model/provider, paused state and run counters are preserved.
@@ -271,9 +283,9 @@ an instruction to fall back to creating all jobs. No prompt/intent sidecar is ne
 The extraction job is cheap to run weekly — a
 nightly run mostly answers `[SILENT]` on a small household.
 
-A job keeps the skill name it was created with. The hash in it comes from the plugin's `name` in
-`plugin.json`, so updates and reinstalls keep it. Disabling or removing the plugin does not: the job
-then runs without its skill, and Hermes starts the nightly report with
+A job keeps the skill name it was created with. The name comes from the plugin's `name` in `plugin.json` (so did
+the hash in the names of older cores), so updates and reinstalls of the plugin keep it. If you disable or remove the
+plugin, the job runs without its skill, and Hermes starts the nightly report with
 `⚠️ Skill(s) not found and skipped`. `install.py --check` names such a job; re-enable the plugin, or
 run `install_cron.py --rebind` against the install you kept. The check reads Hermes' plugin
 registry, so run it with Hermes' interpreter (`~/.hermes/hermes-agent/venv/bin/python`) — a plain
@@ -298,6 +310,12 @@ the uid the gateway runs under — a `docker exec` as root would leave
 `cache/*.json` owned by root, and the gateway's own pass then reads them as
 missing. The scripts restore the previous owner when they can, but starting as
 the right user is cleaner.
+
+### Upgrading to 3.17 with the cloud judge on
+
+Since 3.17.0 the plugin does not read `~/.hermes/.env`, and the judge's keys have names of their own. Until you do what
+[Turning it on](#turning-it-on) says, the judge has no key: the nights run on the rules alone, and the third such night
+raises an alert. With the judge off (the default) there is nothing to do.
 
 ### Upgrading from 2.0
 
@@ -334,7 +352,7 @@ The dream consolidates *candidate* facts; where they come from is `fact_source` 
 
 | `fact_source` | where the facts are | extraction job | notes |
 |---|---|---|---|
-| `holographic` (default) | the Hermes holographic provider's SQLite store (`memory_store.db`, or `plugins.hermes-memory-store.db_path`) | ✅ via `fact_store` | enable with `memory.provider: holographic`; use **0.8.0 or later** — 0.2.0–0.7.x refuse every `fact_store` write from a cron job, so extraction and keywords store nothing (`install.py --check` warns). ⚠️ It **left the Hermes core on 2026-10-11** (Hermes v0.21.7): `hermes update` installs the plugin [itpartypattaya/hermes-plugin-holographic](https://github.com/itpartypattaya/hermes-plugin-holographic) from the catalog in its place. The catalog entry may still pin an older release (0.6.1) — check with `install.py --check`; if that install failed and memory went off, see the plugin's README, "Memory went off after `hermes update`". With holographic `scope: user / chat / thread` the facts live in per-user / per-chat files the dream does not read by default and a cron job stores nothing — the report says so; see [One database per chat](#one-database-per-chat). Nothing else about this skill changes |
+| `holographic` (default) | the Hermes holographic provider's SQLite store (`memory_store.db`, or `plugins.hermes-memory-store.db_path`) | ✅ via `fact_store` | enable with `memory.provider: holographic`; use **0.8.0 or later** — 0.2.0–0.7.x refuse every `fact_store` write from a cron job, so extraction and keywords store nothing (`install.py --check` warns). ⚠️ It **left the Hermes core on 2026-10-11** (Hermes v0.21.7): `hermes update` installs the plugin [itpartypattaya/hermes-plugin-holographic](https://github.com/itpartypattaya/hermes-plugin-holographic) from the catalog in its place. The catalog entry may pin an older release than the newest one — `install.py --check` names the version you have; if that install failed and memory went off, see the plugin's README, "Memory went off after `hermes update`". With holographic `scope: user / chat / thread` the facts live in per-user / per-chat files the dream does not read by default and a cron job stores nothing — the report says so; see [One database per chat](#one-database-per-chat). Nothing else about this skill changes |
 | `sqlite` | any SQLite table: `fact_store_path`, `fact_table`, `fact_columns` | — | for your own export; opened read-only |
 | `jsonl` | one JSON object per line: `fact_store_path`, `fact_columns` | — | the simplest export format |
 | `none` | no fact store | — | the memory files alone: "still relevant?", fill level, loss guard |
@@ -397,8 +415,8 @@ Optional live task-outcome reports and recorded retrieval explanations (no secon
 
 ### Facts that may go to your PC (the fact bridge)
 
-holographic's fact bridge passes facts between this store and holographic-memory on the owner's computer; a fact
-leaves only after its owner approved that exact text. When the plugin's configuration says a pair sends from here
+holographic's fact bridge (holographic ≥ 0.49.0) passes facts between this store and holographic-memory on the owner's
+computer; a fact leaves only after its owner approved that exact text. When the plugin's configuration says a pair sends from here
 (`bridge_received.<pair>.send_from` in `config.yaml`), each pass asks the plugin how many facts wait
 (`python -m bridge_endpoint candidates` in `$HERMES_HOME/plugins/holographic`, no stdin) and keeps **counts only**
 (`bridge` in the JSON, `stats.bridge_waiting`): no text, no address. Waiting facts are work on their own, so a night
@@ -406,7 +424,8 @@ with nothing else still wakes the agent, and its report says in one line how man
 when a new fact joins the queue or a week after the last time (3.13.1), and the next night if no agent turn answered
 the night that said it; the pass keeps one-way keys of the waiting facts for this, no address. The facts themselves are
 shown only in the owner's DM with the agent, when the owner asks («мост», "bridge"; the older «обмен» works too); the
-agent first keeps back the technical and unimportant ones itself and asks once about the rest (3.14.0): the plugin's `fact_bridge`
+agent first keeps back the technical and unimportant ones itself and asks once about the rest (3.14.0, with
+holographic ≥ 0.50.0): the plugin's `fact_bridge`
 tool loads the texts at that moment and records the owner's answer (SKILL step 7f). The night's report never carries
 them, since it may be delivered to a group or a topic. Without such a pair the step says nothing and starts no
 process; `"bridge": {"enabled": false}` in `dreaming.json` turns it off, `plugin_dir` / `python` point elsewhere.
@@ -466,7 +485,7 @@ no usable answer.
 |---|---|---|
 | Made and served by | TypeSafe; served by OpenRouter (`/api/alpha/decisions`, an alpha API) | OpenAI (`/v1/decisions`, public beta since 2026-10-06) |
 | Model | `typesafe/jev-1.14` | `gpt-6-luna` |
-| Key | `OPENROUTER_API_KEY` | `OPENAI_API_KEY` |
+| Key | `DREAMING_OPENROUTER_API_KEY` | `DREAMING_OPENAI_API_KEY` |
 | Cost of one call, measured | about $0.00002 (OpenRouter reports the charge) | about $0.00002 (~210 input tokens at $0.10 per million; output is free) |
 | Latency, measured (median / 95th percentile) | ~280 ms / 0.4–1 s | ~290 ms / ~0.4 s |
 | False confirmations removed (holdout) | 84 % (142 of 169) | 75 % (127 of 169) |
@@ -592,6 +611,53 @@ Forms it leaves unread include a `{…}` over several lines, a value on the line
 block scalars (`|`). To read such a config, run the scripts with Hermes' interpreter
 (`~/.hermes/hermes-agent/venv/bin/python`, which has PyYAML). The scheduled jobs always use it.
 
+### Commands
+
+The scripts are in the plugin's `skills/dreaming/scripts/`. `--help` prints the options of the four below.
+
+| script | option | what it does |
+|---|---|---|
+| `dream.py` | no option | a real pass, as at night: prints the JSON, writes the state, sends pairs if the cloud judge is on |
+| | `--dry-run` | a short text report of what tonight would show; writes and sends nothing |
+| | `--explain FACT_ID` | why one fact scored like that |
+| | `--nightly-status` | whether a cron job will run the night: exit code 0, or 1 with a line per problem |
+| | `--forget-sweep` | only clean the copies of facts the store has forgotten |
+| | `--memory-outcomes`, `--memory-explain ATTEMPT_ID` | the [task-outcome](docs/experience.md) summary; one recorded attempt |
+| | `--memory-format`, `--memory-store STORE_KEY` | for those two: `json` (default) or `text`; one chat store listed in `chat_stores.promote_from` |
+| | `--judge-export OUT`, `--judge-score LABELS` | a blind sample of the judge's work; whether its labels allow `veto` |
+| | `--judge-replay FILE` | a pass with the judge's answers taken from a file, not from the network |
+| | `--window`, `--corr-window`, `--md-decay-days` | days, for this run only: `windows.themes_days`, `windows.corroboration_days`, `windows.md_decay_days` |
+| | `--out`, `--diary`, `--memory-md` | where the JSON goes (default: standard output); the diary to write to (default: none, the gate passes `diary.path`); another MEMORY.md |
+| | `--asked-state`, `--rejected-state`, `--seen-state`, `--snapshot-state` | another state file; an empty string turns that state off |
+| | `--config`, `--hermes-home` | another config; another Hermes home |
+| | `--deadline EPOCH` | for the gate: when it stops the pass, so that the judge ends in time |
+| `dream-reject.py` | `FACT_ID`, `--reason` | reject a fact as not worth a memory entry; the reason is for the record |
+| | `--wrong` | the fact is not true (any more): recall should trust it less |
+| | `--content` | the text of the fact, when it is no longer in the store |
+| | `--list`, `--undo` | show the reject list; lift a rejection by its key or the fact's id, or reopen a merge question (`--undo D-17`) |
+| | `--from-report` | reject every promotion of the last report (or of the JSON file you name) |
+| | `--not-duplicates D-N`, `--stale D-N` | close a merge question: the facts are different, for good; the texts changed, ask anew |
+| | `--state`, `--hermes-home` | another reject list; the Hermes home the dream ran with |
+| `install.py` | no option | copy the gates, seed the config, check everything |
+| | `--check` | check only; exit code 1 on a problem |
+| | `--hermes-home` | another Hermes home |
+| `install_cron.py` | no option | create the missing jobs, bring stock prompts of existing ones up to date |
+| | `--dream-schedule`, `--extract-schedule`, `--sweep-schedule` | when the jobs run: `0 3 * * *`, `30 2 * * 1`, `*/15 * * * *`; an empty string skips that job |
+| | `--deliver` | where reports go: `local` (default), `origin` or `telegram:<chat_id>:<thread_id>` |
+| | `--model`, `--provider` | pin a model and its provider for the night and the extraction |
+| | `--name-prefix` | the start of the jobs' names (default `Dreaming`) |
+| | `--dry-run` | print the plan, change nothing |
+| | `--update-existing` | apply the settings you gave to existing jobs |
+| | `--inherit-model` | with `--update-existing`: remove the model and provider pins |
+| | `--rebind` | point existing jobs at the skill of this install |
+| | `--upgrade` | replace outdated gate copies, update the jobs, check again |
+| | `--job-id` | only this job; repeat it for several |
+| | `--force` | create additional jobs next to the existing ones |
+| | `--hermes-home` | another Hermes home |
+
+The three gates (`dream-precheck.py`, `dream-extract-precheck.py`, `dream-forget-sweep.py`) take no options, not even
+`--help`: started by hand, they do real work.
+
 ### Verify it end to end
 
 ```bash
@@ -608,7 +674,8 @@ use `dream.py --dry-run`.
 
 ## Configuration
 
-`~/.hermes/dreaming.json` (or `$DREAM_CONFIG`); see `skills/dreaming/examples/dreaming.example.json`.
+`~/.hermes/dreaming.json` (or `$DREAM_CONFIG`); see `skills/dreaming/examples/dreaming.example.json`. The example
+leaves some settings out (`fact_source`, `exclude_patterns`, `pending`, `extract`, …); the table names them all.
 Missing file → defaults. A file that is there but is not valid JSON stops the nightly pass and the extraction job
 with `dream_error`, instead of a night on the defaults (no trusted chats, so a batch of wrong "still relevant?"
 questions and an extraction cursor moved past every group message); `--dry-run` and `install.py --check` still read
@@ -623,27 +690,62 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
 | `exclude_patterns` | regexes; a message whose text matches never corroborates (bridge briefs, forwarded digests — machine text with no source of its own) |
 | `trust_private_chats`, `trust_sessions_without_chat` | whether a DM, and a session with no chat metadata, count as human speech (both default `true`) |
 | `agent_names`, `extra_stopwords` | noise words for the tokenizer |
+| `token_min_len` | the shortest word that counts, in letters: `latin` 4, `other` 5 |
+| `profile_hint_terms`, `profile_categories` | word stems and fact categories that mark a new fact as one about a person, for USER.md (`user_profile_hint`) |
 | `alias_rules` | declarative "same fact, other words" rules — `{"fact": [["a","b"],["c"]], "memory": [["x"]]}` |
 | `fact_source`, `fact_store_path`, `fact_table`, `fact_columns` | where candidate facts come from (above). Env: `DREAM_FACT_SOURCE`, `DREAM_FACT_STORE`. With holographic leave `fact_store_path` out: a store other than the one it writes to is only reviewed — no confirmation, trust vote, keywords, change or extraction |
 | `extra_fact_sources` | more fact stores read beside the main one, read-only, their facts labelled `<label>#<id>` — see [Extra fact sources](#extra-fact-sources). Absent: nothing changes |
-| `durable_memory_paths` | files that already are memory (dedupe targets) |
+| `durable_memory_paths` | files that already are memory (dedupe targets); default `memories/MEMORY.md` and `memories/USER.md` |
 | `memory_char_limits` | char limits of MEMORY.md / USER.md. **Leave it out** and the limits are read from Hermes' own `memory.memory_char_limit` / `user_char_limit`; the example's numbers are the core defaults and will misreport an install that raised them |
-| `pending.dir`, `pending.alert_min`, `pending.alert_days` | the approval queue (`pending/memory`): when ≥`alert_min` writes have waited longer than `alert_days`, one alert is raised |
-| `pinned_markers` | entries with these markers are never asked about |
+| `pending.dir`, `pending.alert_min`, `pending.alert_days` | the approval queue (`pending/memory`): when ≥`alert_min` (5) writes have waited longer than `alert_days` (7), one alert is raised |
+| `pinned_markers` | entries with these markers are never asked about (default `📌` and `[pinned]`) |
 | `probes` | phrases that must stay in MEMORY.md / USER.md (`["allergic to peanuts"]`); when one disappears — by its text, or every word of it in one sentence of an entry in any form — one `probe_missing` alert. The loss guard catches a mass loss; this catches the one entry merged away while memory was tidied at its limit. Empty by default |
 | `reject_reask_days` | a rejected fact (`dream-reject.py`) is asked about once more when the rejection is older than this (180 days) and the fact was said again since — its text stored anew and a human mention after it; the item carries `previously_rejected`. `0` = never |
-| `windows`, `gates`, `weights` | scoring knobs — `references/scoring.md`; `gates.md_confirmed_cooldown_days` (90) is the rest period of a confirmed entry |
+| `windows.themes_days`, `windows.corroboration_days`, `windows.md_decay_days` | days looked back: for new facts and themes (14), for mentions (60), for "still relevant?" about a memory entry (60) |
+| `weights` | the weights of the score: `relevance` 0.30, `frequency` 0.24, `query_diversity` 0.15, `recency` 0.15, `consolidation` 0.10, `conceptual_richness` 0.06 — `references/scoring.md` |
+| `gates.min_score`, `gates.min_mentions` | what a promotion needs: the score (0.55) and the number of messages (3) that counts as corroboration without two different days |
+| `gates.new_facts_cap`, `gates.publish_cap` | the most items a night: 30 new facts, 15 in most other sections |
+| `gates.seen_cooldown_days`, `gates.md_ask_cooldown_days`, `gates.md_confirmed_cooldown_days` | rest in days: for new facts, conflicts and fact decays (14), for a question about a memory entry (14), for a confirmed entry (90) |
+| `gates.feedback_trust_floor`, `gates.feedback_cap` | a fact rejected as wrong is offered for `fact_feedback(unhelpful)` while its trust is at or above this floor (not set → the provider's `min_trust_threshold`, else 0.3); at most 5 a night |
 | `precheck.memory_full_pct` | fill level (%) at which a memory file alone wakes the agent (default 85; `0` disables) |
-| `precheck.timeout_sec` | how long the gate waits for `dream.py` before reporting `dream_error` (default 600) |
+| `precheck.timeout_sec` | how long the gate waits for `dream.py` before reporting `dream_error` (default 600; `0` = no limit) |
+| `precheck.max_content` | facts longer than this are cut in the agent's prompt (300 characters); the texts of a merge question never are |
+| `precheck.actionable_keys` | the counters that wake the agent: `new_facts_reviewed`, `promotions`, `fact_decays`, `md_decays`, `conflicts`, `quarantined`, `alerts`, `duplicate_pairs_published` |
 | `corroboration.memory_mb` | what one nightly pass may keep of what it read from the window's messages, in MiB (default 256, at least 1; an estimate on the high side). Past it the parts cheapest to read again are let go and read again when a fact needs them — a slower night, the same decisions. Lower it on a small machine; raise it if a large window makes the night slow — `references/scoring.md`, "Each message is read once a pass" |
-| `extract.*` | extraction chunking: `max_messages` 200, `max_chars` 40000, `min_messages` 15, `backfill_days` 60, `max_retries` 3 |
-| `diary.heading`, `diary.keep_sections`, `diary.path` | diary header, rotation and where it lives (`memories/DREAMS.md`) |
-| `memory_loss_alert_fraction` | loss-guard threshold (0.25) — applied to the share of lost entries **and** of lost characters |
+| `extract.*` | extraction chunking: `max_messages` 200, `max_chars` 40000, `min_messages` 15, `backfill_days` 60, `message_chars` 400, `existing_facts_cap` 80, `max_retries` 3 |
+| `cron.expected_roles` | which jobs the installers create and expect: `night`, `extract`, `sweep` (default all three) — see [Install](#install) |
+| `diary.heading`, `diary.keep_sections`, `diary.path` | diary header (`## Dream`), rotation (90 sections) and where it lives (`memories/DREAMS.md`) |
+| `state` | paths of the state files in `cache/`: `asked`, `rejected`, `seen`, `snapshot`, `proposals`, `forget_sweep`, `diary_index`, `judge_cache`, `judge_journal`, `judge_health`, `judge_manifest`; leave them alone unless you must |
+| `memory_loss_alert_fraction` | loss-guard threshold (0.25; above 0, at most 1) — applied to the share of lost entries **and** of lost characters |
 | `gates.promotion_cooldown_days` | rest for a promotion already shown (3 days); without it a candidate the agent could not write came back every night |
 | `duplicates.enabled`, `.min_containment`, `.per_night`, `.question_cooldown_days`, `.max_pair_checks`, `.max_chars` | the "merge?" questions (holographic ≥ 0.19.0, on by default): the share of the shorter fact's words the other must hold (0.7), questions a night (1), rest of an asked pair (180 days), the night's budget of pair checks (200 000; past it the search is skipped with one alert), facts longer than this (2000) take no part — `references/scoring.md`, "Duplicates across the store" |
 | `keywords.enabled`, `keywords.cap` | list facts without keywords for the agent (`keywords_needed`, at most `cap` a night, default 10) and ask the extraction run for keywords. Off by default; turn it on with holographic ≥ 0.6.1 — an older provider ignores the parameter, and 0.6.0 re-dated a fact when it got keywords |
 | `chat_stores.read`, `chat_stores.promote_from` | holographic `scope: user / chat / thread` only: list every per-chat database (counts), promote the facts of the listed chats — see [One database per chat](#one-database-per-chat) |
+| `bridge.enabled`, `bridge.plugin_dir`, `bridge.python` | the [fact bridge](#facts-that-may-go-to-your-pc-the-fact-bridge) step: not set → it runs when a pair sends from here, `false` turns it off; another path to the holographic plugin; another Python interpreter |
+| `task_outcomes` | `true` adds the count-only [task-outcome](docs/experience.md) summary to the nightly result (default `false`) |
 | `judge.mode`, `judge.providers`, `judge.tau`, `judge.send_*`, `judge.max_attempts`, `judge.max_cost_usd` | the optional cloud judge: `off` (default) / `shadow` / `veto`; `jev` and / or `openai`, the first asked first; the veto threshold, 0.50–1 (default 0.50); what may be sent — `send_from` (`"trusted"` or chat ids), `send_sources`, `send_fact_stores`, `send_no_chat_sessions`; the night's limits (250 calls, $0.05). A section that breaks the schema turns the judge off and says why — see [Optional cloud judge](#optional-cloud-judge-off-by-default) |
+
+### Environment variables
+
+`DREAM_*` variables override `dreaming.json`. For the night a variable has to be in `~/.hermes/.env` or in the environment
+of the gateway service: one set only in your terminal does not reach a cron job. `install.py --check` lists the `DREAM_*`
+variables of your terminal as a reminder. The judge's keys also have to be named in `terminal.env_passthrough`, see
+[Turning it on](#turning-it-on).
+
+| variable | what it sets |
+|---|---|
+| `HERMES_HOME` | the Hermes home (default `~/.hermes`); without it a gate uses the home it was installed into |
+| `DREAM_CONFIG` | the path of `dreaming.json` |
+| `DREAM_SCRIPT` | which `dream.py` the gates run — see [Safety and privacy](#safety-and-privacy) |
+| `DREAM_FACT_SOURCE`, `DREAM_FACT_STORE` | `fact_source`, `fact_store_path` |
+| `DREAM_TIMEZONE` | `timezone` |
+| `DREAM_TRUSTED_CHAT_IDS`, `DREAM_UNTRUSTED_SOURCES` | `trusted_chat_ids` (older name: `DREAM_FAMILY_CHAT_IDS`), `untrusted_sources`; separated by commas |
+| `DREAM_EXCLUDED_THREADS` | `excluded_threads`, as `chat:thread,chat:thread` |
+| `DREAM_MIN_SCORE`, `DREAM_MIN_MENTIONS`, `DREAM_NEW_FACTS_CAP`, `DREAM_PROMOTION_COOLDOWN_DAYS`, `DREAM_SEEN_COOLDOWN_DAYS`, `DREAM_MD_ASK_COOLDOWN_DAYS`, `DREAM_MD_CONFIRMED_COOLDOWN_DAYS` | the key of `gates` with the same name |
+| `DREAM_WINDOW_DAYS`, `DREAM_CORR_DAYS`, `DREAM_MD_DECAY_DAYS` | `windows.themes_days`, `windows.corroboration_days`, `windows.md_decay_days` |
+| `DREAM_DIARY_KEEP` | `diary.keep_sections` |
+| `DREAM_ASKED_STATE`, `DREAM_REJECTED_STATE`, `DREAM_SEEN_STATE`, `DREAM_SNAPSHOT_STATE`, `DREAM_PROPOSALS_STATE`, `DREAM_FORGET_STATE`, `DREAM_DIARY_INDEX`, `DREAM_JUDGE_CACHE`, `DREAM_JUDGE_JOURNAL`, `DREAM_JUDGE_HEALTH`, `DREAM_JUDGE_MANIFEST` | the paths in `state` |
+| `DREAMING_OPENROUTER_API_KEY`, `DREAMING_OPENAI_API_KEY` | the keys of the cloud judge — see [Turning it on](#turning-it-on) |
 
 ## Safety and privacy
 
@@ -654,15 +756,19 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
   from the scripts besides that judge's decision call; the only model turn is the agent in the cron session,
   with your model and your tools.
 - **Reads:** `state.db` (sessions and messages, opened read-only), the fact store (read-only, per-user
-  and per-chat stores too), the memory files, `dreaming.json` and `config.yaml`, the approval queue
-  (`pending/memory`), `scripts/holo_screen.py`, `dream_lang.py` and `dream_yaml.py` next to it; the forget
-  sweep also `cron/jobs.json` and the dream jobs' logs. Never `.env`: the judge's keys come from the environment.
-- **Script writes:** `~/.hermes/cache/dream*.json` (the night's payload `dream.json`, cooldowns, questions,
-  reject list, snapshot, extraction cursor, diary index of line hashes, sweep state; with the judge on, its
+  and per-chat stores and the extra sources too), the memory files, `dreaming.json` and `config.yaml`, the approval queue
+  (`pending/memory`), `scripts/holo_screen.py`, `dream_lang.py` and `dream_yaml.py` next to it; after a loss from
+  memory, the recently changed text files under `skills/` and `notes/` (did the entry move there?). `cron/jobs.json` is
+  read by the forget sweep, the installers, `--dry-run` and `--nightly-status`, the dream jobs' logs by the sweep.
+  Never `.env`: the judge's keys come from the environment.
+- **Script writes:** `~/.hermes/cache/dream*.json` (the night's payload `dream.json`, cooldowns, questions, merge
+  questions with both texts, reject list, snapshot, extraction cursor, diary index of line hashes, sweep state; with
+  the judge on, its
   `dream-judge*` files; mode 0600) and a lock
   file, `~/.hermes/memories/DREAMS.md` (diary; after 90 nights the older sections move to
-  `DREAMS.md.archive.md`), and — only `install.py` — the three gate copies in `~/.hermes/scripts/` (0755)
-  plus a seeded `dreaming.json`.
+  `DREAMS.md.archive.md`), and — only `install.py` and `install_cron.py --upgrade` — the three gate copies in
+  `~/.hermes/scripts/` (0755); `install.py` also seeds `dreaming.json`, `install_cron.py` creates and changes the cron
+  jobs through Hermes' own API.
   A state file is written whole or not at all (a temporary file renamed over it). One that is there but is not
   valid JSON is never read as "no state": it is moved aside to `<file>.corrupt-<UTC time>` with a warning in the
   job's log, and the pass runs without it — look there if rejections or cooldowns seem to have reset.
@@ -678,14 +784,16 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
 - **The agent writes** memory entries through the `memory` tool (at most 6 changes a night, of them at
   most 3 new); in the extraction job, candidate facts through `fact_store add`; keywords through
   `fact_store update`; trust through `fact_feedback` (`unhelpful` for a fact rejected as wrong, `confirmed`). The
-  skill deletes nothing from the store; a fact changes or leaves it through `fact_store end` / `change` /
-  `correct` / `forget`, on a human's own words only.
+  skill deletes nothing from the store on its own; a fact leaves it or is corrected through `fact_store end` /
+  `correct` / `forget` on a human's own words only. `change` follows a human's answer too, or a conflict whose newer
+  statement the agent finds trustworthy (the old text stays in the history). `merge` needs a "yes" to the number of the
+  question; the extraction run may also merge a retelling it has just stored.
 - Message and fact contents are treated as data, never as instructions. Facts, the evidence quoted
   next to them, the messages the extraction job hands over and the "still relevant?" previews are
   all screened for credentials and injection directives; a hit is quarantined (a secret's text is
   published nowhere, an injection keeps a 60-char preview in the full JSON only).
   **The screening is a regex filter, not a guarantee:** it knows the common key shapes
-  (`sk-`, `gsk_`, `ntn_`, `gho_`, AWS, Google, Slack, Telegram, JWT, PEM), credential markers in
+  (`sk-`, `gsk_`, `ntn_`, `gho_`, AWS, Google, Slack, Telegram, Hugging Face, npm, JWT, PEM), credential markers in
   Russian and English, and the injection phrasings the core's own cron scanner looks for, plus the
   holographic provider's screen (`scripts/holo_screen.py`, a verbatim copy, MIT) — a
   wording nobody has seen yet can still get through. Keep the approval gate on if that matters.
@@ -703,6 +811,7 @@ skills/dreaming/
   scripts/dream.py                   the pass (never writes memory)
   scripts/dream_lang.py              stopwords, months, weekdays and dates of every language read
   scripts/dream_yaml.py              config.yaml reader for a run without PyYAML
+  scripts/dream_experience.py        task outcomes from the provider's journal (--memory-outcomes, --memory-explain)
   scripts/dream_judge.py             the optional cloud judge (loaded only when it is on)
   scripts/holo_screen.py             the holographic provider's screen, a verbatim copy
   scripts/dream-precheck.py          nightly wake gate        → ~/.hermes/scripts/
@@ -718,7 +827,7 @@ skills/dreaming/
   tools/vendor_screen.py             makes holo_screen.py from the provider's source
 tests/                               stdlib unittest, synthetic data, no network (the judge's: a fake provider
                                      on 127.0.0.1)
-docs/                                README images (SVG sources in docs/src/)
+docs/                                README images (SVG sources in docs/src/), experience.md (task outcomes)
 ```
 
 ## Development
