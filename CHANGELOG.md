@@ -3,6 +3,23 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.17.4 — 2026-12-24
+
+The copy of the credential screen is holographic 0.59.6's (`ed3e3ba`; 0.59.5's before). No new setting, no change of prompts, gates or
+stored state.
+
+### Fixed
+- **The id of a request beside a password is no secret** (Codex review of #92): "For password resets, the request ID is AbC123xyz789"
+  was left out of what the night offers, and the report hid it, since 3.17.3.
+- **A PIN that is a request's number is held back**: «Пин-код — номер заявки: 482190».
+
+### Known limits
+- The dream's own rule about passwords is stricter than the screen, as before: "The password was reset by Vera, ticket number:
+  INC0045321" is still not offered for durable memory.
+
+### Changed
+- The README says that the agent sees the plugin's skill in its skill index (since Hermes 0.21.6).
+
 ## 3.17.3 — 2026-12-24
 
 The copy of the credential screen is holographic 0.59.5's (`a9979f6`; 0.59.2's before). No new setting, no change of prompts, gates or
