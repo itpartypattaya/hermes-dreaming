@@ -3,6 +3,20 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.17.5 — 2026-12-25
+
+The copy of the credential screen is holographic 0.59.7's (`8500a32`; 0.59.6's before). No new setting, no change of prompts, gates or
+stored state.
+
+### Security
+- **A password in one German or Dutch word with what it is for is held back**: «Das Adminpasswort ist …», «Mein Standardpasswort ist …»,
+  «Het wifiwachtwoord is …». The night could offer such a sentence for durable memory with its value, and the report showed it; only the
+  bare word and the hyphenated one («WLAN-Passwort») were known. So is a request to send such a password. «Passwortmanager» and a
+  reference in code («$adminpasswort») stay facts.
+
+### Known limits
+- «Das admin_passwort ist …», `masterpassword is …`, «Handypin» and «Passwoerter» are not known to the screen.
+
 ## 3.17.4 — 2026-12-24
 
 The copy of the credential screen is holographic 0.59.6's (`ed3e3ba`; 0.59.5's before). No new setting, no change of prompts, gates or
