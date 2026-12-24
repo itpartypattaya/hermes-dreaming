@@ -3,6 +3,22 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.17.6 — 2026-12-25
+
+The copy of the credential screen is holographic 0.59.10's (`3a82d0e`; 0.59.7's before). No new setting, no change of prompts, gates or
+stored state.
+
+### Security
+- **A password after the place it is kept in is held back in more forms**: «Die Kennwörter liegen im Tresor: …», «…, es ist Büro2026»,
+  «…, sie sind …», «… en is …», `admin_passwort = …` with any value, and a request's number that the sentence calls the password,
+  «Пароль сменили, номер заявки: …, это новый пароль». The night could offer such a sentence for durable memory with its value, and
+  the report showed it.
+
+### Fixed
+- An ordinary sentence after the place is a fact again: "stored with KeePassXC2, rotated on May 12, 2026", "it is backed up daily", "and
+  synced to Synology2NAS". One with a value after a colon, "…, ticket number: INC0045321. The new password is in Bitwarden", is still
+  held back from durable memory by the dream's own rule.
+
 ## 3.17.5 — 2026-12-25
 
 The copy of the credential screen is holographic 0.59.7's (`8500a32`; 0.59.6's before). No new setting, no change of prompts, gates or
