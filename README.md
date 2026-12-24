@@ -149,8 +149,9 @@ hermes plugins enable hermes-dreaming
 
 Install **from the catalog, not from a URL** (see below). The cron jobs below are bound to this
 plugin's own skill, so they run exactly the copy you installed (and the catalog reviewed). Plugin
-skills are namespaced and kept out of the system prompt's skill index; the agent finds them with
-`skills_list` and loads them with `skill_view`.
+skills are namespaced: since Hermes 0.21.6 the agent sees this one in its skill index as
+`hermes-dreaming:dreaming`; on older versions it finds it with `skills_list`. It loads the skill with
+`skill_view`.
 
 <details><summary>Alternative: a regular skill</summary>
 
