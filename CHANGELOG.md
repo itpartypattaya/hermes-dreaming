@@ -3,6 +3,15 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.17.7 — 2026-12-26
+
+Tests only: the dream works as 3.17.6 does, with the same copy of the credential screen (holographic 0.59.10's).
+
+### Tests
+- The speed test on a megabyte of prose no longer fails by chance: its limit had almost no room, and a round that a busy machine spoiled
+  is measured again. Where the dream's own two patterns are tried is counted, not timed.
+- Tests that guarded nothing are gone, with a frozen copy of the screen that no test read (#98).
+
 ## 3.17.6 — 2026-12-25
 
 The copy of the credential screen is holographic 0.59.10's (`3a82d0e`; 0.59.7's before). No new setting, no change of prompts, gates or

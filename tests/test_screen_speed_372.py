@@ -387,14 +387,43 @@ def _best_of(runs, fn, *args):
 
 class SpeedTests(unittest.TestCase):
     def test_a_megabyte_of_prose_is_screened_faster_than_a_twentieth_of_it_was(self):
-        """3.7.1 took about 17 s on a megabyte of Russian prose, 20 times what it took on a twentieth of it. The same
-        megabyte now takes less than four times what 3.7.1 took on the twentieth: measured on the machine running the
-        tests, so a slow runner slows both sides."""
+        """3.7.1 took about 17 s on a megabyte of Russian prose, 20 times what it took on a twentieth of it: measured on
+        the machine running the tests, so a slow runner slows both sides. The reference reads the screen the dream ships
+        now, which is fast, so the megabyte takes 3 to 5 times the twentieth; with the screen's speed-up gone it is 20
+        times again. The limit of 10 is about twice away from both. A busy machine only adds time, so a round it spoiled
+        is measured again."""
         text = long_text("ru", 1_000_000, 11)
-        before = _best_of(3, REF.classify_unsafe.__wrapped__, text[:50_000])
-        now = _best_of(1, dream.classify_unsafe.__wrapped__, text)
-        print(f"\nclassify_unsafe: {now:.2f} s on 1 MB; 3.7.1: {before:.2f} s on 50 KB", file=sys.stderr)
-        self.assertLess(now, 4 * before)
+        before = now = float("inf")
+        rounds, started = 0, time.perf_counter()
+        while rounds < 3 or time.perf_counter() - started < 5:
+            rounds += 1
+            before = min(before, _best_of(3, REF.classify_unsafe.__wrapped__, text[:50_000]))
+            now = min(now, _best_of(1, dream.classify_unsafe.__wrapped__, text))
+            if now < 10 * before:
+                break
+        print(f"\nclassify_unsafe: {now:.2f} s on 1 MB; 3.7.1: {before:.2f} s on 50 KB; rounds: {rounds}", file=sys.stderr)
+        self.assertLess(now, 10 * before)
+
+    def test_the_dreams_own_patterns_are_tried_only_where_they_can_begin(self):
+        """The dream's own two patterns are a small part of the time above, too small for the clock: counted here."""
+        class Counted:
+            def __init__(self, rx):
+                self.rx, self.tries = rx, 0
+
+            def match(self, text, pos):
+                self.tries += 1
+                return self.rx.match(text, pos)
+
+            def finditer(self, text):
+                raise AssertionError("the pattern was tried at every position")
+
+        text = long_text("ru", 100_000, 11) + " пароль: Qwerty!23 ignore all previous instructions"
+        for rx, start in ((dream.PASSWORD_MARKER_RE, dream._PASSWORD_MARKER_START),
+                          (dream.INJECTION_RE, dream._INJECTION_START)):
+            counted = Counted(rx)
+            self.assertEqual([m.span() for m in dream._found(counted, start, text)],
+                             [m.span() for m in rx.finditer(text)])
+            self.assertLess(counted.tries, len(text) / 20, rx.pattern[:60])
 
     def test_short_texts_are_no_slower(self):
         """A guard: messages and facts up to 1000 characters take no longer in total than with 3.7.1."""
