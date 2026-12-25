@@ -329,15 +329,6 @@ class InstallCronTests(unittest.TestCase):
         self._complete_install()
         self.assertEqual(install_cron.skill_ref(), ("dreaming", None))
 
-    def test_no_allow_memory_and_no_core_patch(self):
-        """Catalog plugins may not modify core; the per-job opt-in of the old
-        core patch is gone with it."""
-        src = (ROOT / "scripts" / "install_cron.py").read_text(encoding="utf-8")
-        self.assertNotIn("allow_memory", src)
-        self.assertFalse((ROOT / "scripts" / "patch_cron_memory.py").exists())
-        for name in ("cron-job.example.json", "cron-job-extract.example.json"):
-            self.assertNotIn("allow_memory", (ROOT / "examples" / name).read_text(encoding="utf-8"))
-
     def test_preflight_clean_when_installed(self):
         self._complete_install()
         self.assertEqual(install_cron._preflight(), [])

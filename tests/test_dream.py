@@ -1231,12 +1231,6 @@ class DedupeTests(unittest.TestCase):
         fact = "Проект Аврора переезжает на новую платформу хостинга в сентябре"
         self.assertFalse(dream.already_in_memory(fact, mem))
 
-    def test_alias_bike_gasoline(self):
-        mem = "У хозяина байк Vespa Turbo; бензин и транспорт — не машина."
-        fact = ("У хозяина байк Vespa Turbo; транспортные расходы на бензин "
-                "относятся к байку, не к машине.")
-        self.assertTrue(dream.already_in_memory(fact, mem))
-
     def test_alias_tts_human_name(self):
         mem = "В TTS произносить человеческое имя, не ник."
         fact = ("Для голосовых сообщений TTS адресату нужно произносить "

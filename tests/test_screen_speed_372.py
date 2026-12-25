@@ -8,7 +8,7 @@ _screened_text, and tries its own PASSWORD_MARKER_RE and INJECTION_RE the same w
 
 - the speed (fails on 3.7.1): a megabyte of Russian prose against a twentieth of it screened by 3.7.1's own code;
 - guards, which pass on 3.7.1 as well: classify_unsafe, _screened_text, _password_marker_unsafe and the screen's
-  functions give what 3.7.1 gave (tests/fixtures/classify_371.py and holo_screen_0182.py, frozen copies) on every
+  functions give what 3.7.1 gave (tests/fixtures/classify_371.py, a frozen copy) on every
   string this suite writes, on a seeded corpus and on long texts; every start the dream's two patterns can have is
   in its lists (derived from the patterns themselves); the lower-case copy keeps every letter where the case-blind
   engine finds it, and the dream folds as the provider's screen does.
@@ -54,7 +54,7 @@ assert "(?<![A-Za-z0-9])sk-" in REF.SECRET_RE.pattern
 # The provider's screen is the provider's: these guards hold the dream's own rules and the way it reads the screen to
 # 3.7.1, over the screen it ships now. 3.8.11 carries holographic 0.30.1's, the first copy since 3.7.2 that decides
 # otherwise (new kinds of secrets, door keys as errands, look-alike letters); test_holographic_017 holds the copy to
-# the provider's source. The frozen 0.18.2 copy (fixtures/holo_screen_0182.py) is what classify_371 loads itself.
+# the provider's source.
 REF.HOLO_SCREEN = dream.HOLO_SCREEN
 # And one rule added on purpose (finding 18, tests/test_review_2026_11d.py): a card number, a PIN or a password with
 # no separator before its value is a secret. The reference holds it the dream's way, ahead of its own rules, as the
