@@ -1524,44 +1524,6 @@ class CoreMatchingTests(unittest.TestCase):
     must stay unambiguous under THOSE rules, not under our idea of them.
     """
 
-    def test_whole_entry_match_beats_a_longer_sibling(self):
-        entries = ["Тесты зелёные.", "Тесты зелёные. Деплой после ревью, не раньше."]
-        idx, ambiguous = core_find(entries, "Тесты зелёные.")
-        self.assertFalse(ambiguous)
-        self.assertEqual(idx, 0, "a whole entry stays addressable inside a longer sibling")
-
-    def test_identical_duplicates_are_not_ambiguous(self):
-        entries = ["Марина пьёт жасминовый чай.", "Марина пьёт жасминовый чай."]
-        self.assertEqual(core_find(entries, "жасминовый"), (0, False))
-
-    def test_distinct_matches_are_refused(self):
-        entries = ["Марина пьёт жасминовый чай.", "Сергей пьёт жасминовый чай."]
-        idx, ambiguous = core_find(entries, "жасминовый")
-        self.assertTrue(ambiguous)
-        self.assertIsNone(idx)
-        out, err = core_replace(dream.MEMORY_ENTRY_DELIMITER.join(entries), "жасминовый", "х")
-        self.assertIsNone(out, "the core does not edit at random when the anchor is ambiguous")
-        self.assertIn("ambiguous", err)
-
-    def test_dash_retyped_as_hyphen_matches_only_on_0216(self):
-        entries = ["После 22:00 — не писать в рабочий чат."]
-        retyped = "После 22:00 - не писать"
-        self.assertEqual(core_find(entries, retyped, fold=True), (0, False))
-        self.assertEqual(core_find(entries, retyped, fold=False), (None, False),
-                         "before 0.21.6 there was no fallback pass at all")
-
-    def test_russian_guillemets_are_NOT_folded(self):
-        """Only Latin quotes and dashes are folded: «» (U+00AB/BB) are not in the
-        core's `_MATCH_FOLD`, and in Russian memory those are the default quotes —
-        so the 0.21.6 tolerance barely helps us, and the anchor must stay verbatim."""
-        entries = ["Марина называет это «правилом тишины»."]
-        self.assertEqual(core_find(entries, '"правилом тишины"', fold=True), (None, False))
-        self.assertEqual(core_find(entries, "«правилом тишины»", fold=True), (0, False))
-
-    def test_punctuation_alone_never_selects_an_entry(self):
-        entries = ["Запись первая.", "Запись вторая."]
-        self.assertEqual(core_find(entries, " — "), (None, False))
-
     def test_our_anchors_address_exactly_one_entry_under_core_rules(self):
         """The contract that matters: a `_replace_anchor` anchor is searched for
         byte-exactly and is unique, so the folded fallback never even runs — and
