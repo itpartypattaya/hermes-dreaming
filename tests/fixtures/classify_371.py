@@ -1,7 +1,6 @@
 """dream 3.7.1's quarantine (classify_unsafe and what it reads), verbatim from skills/dreaming/scripts/dream.py at
-3.7.1, over the copy of the provider's screen it shipped with (holo_screen_0182.py, holographic 0.18.2 — the same as
-0.22.0's). A frozen reference: tests/test_screen_speed_372.py holds 3.7.2's classify_unsafe to its decisions. Never
-edit; it is what the decisions were."""
+3.7.1. A frozen reference: tests/test_screen_speed_372.py gives it the provider's screen the dream ships now and holds
+classify_unsafe to its decisions. Never edit; it is what the decisions were."""
 # flake8: noqa
 # fmt: off
 import functools
@@ -143,7 +142,7 @@ def _load_holo_screen(path=None):
         return None
 
 
-HOLO_SCREEN = _load_holo_screen(os.path.join(os.path.dirname(os.path.abspath(__file__)), "holo_screen_0182.py"))
+HOLO_SCREEN = None  # the test puts the dream's own copy of the screen here
 _EMOJI_JOINER_RE = re.compile(r"(?<=[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F])\u200D(?=[\U0001F000-\U0001FAFF\u2600-\u27BF])")
 _FLAG_TAGS_RE = re.compile(r"(?<=\U0001F3F4)[\U000E0030-\U000E0039\U000E0061-\U000E007A]{2,6}\U000E007F")
 _NO_SPACE_SCRIPTS = "\u0E00-\u0EFF\u1000-\u109F\u1780-\u17FF"  # Thai, Lao, Burmese, Khmer

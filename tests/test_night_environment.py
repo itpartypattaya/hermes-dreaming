@@ -1,14 +1,13 @@
 """What the night sees, not what the installing terminal sees (found by comparing with agent-dreaming 0.8.2-0.8.3).
 
 Requirements, each with its tests:
-- the cloud judge's key counts for `install.py --check` only where the nightly pass can read it. Hermes keeps
-  provider keys out of the environment of cron scripts (and `terminal.env_passthrough` cannot let them through), so
-  the gate reads the key's own line in <home>/.env and nothing else. A key exported only in the installing terminal
-  must not be reported as present: the check says the night will not see it and where to put it;
-- a DREAM_* setting exported only in the installing terminal is named: the gates run in the gateway's environment,
-  which loads <home>/.env, not this terminal's, so the night reads other settings (another config, the default
-  score). A variable with the same value in <home>/.env is what the night sees too and is not named (the false
-  warning agent-dreaming 0.8.3 fixed);
+- no script of the plugin opens a .env file (rule 11 of the Hermes plugin catalog: credentials come through Hermes);
+- so `install.py --check` cannot look the judge's key up: it goes by what the last judged night had. A key exported in
+  the installing terminal is not reported as the night's, and before the first such night the check says that it does
+  not know, with where the key goes: <home>/.env, under a name listed in `terminal.env_passthrough`;
+- a DREAM_* setting exported in the installing terminal is named, with where the night takes its own from. It is a
+  note, not a warning: the same value may be in .env, where the night sees it (the false warning agent-dreaming 0.8.3
+  fixed);
 - the "Next" command `install.py` prints runs as printed: Hermes' own interpreter as it is on this install (a
   Windows venv keeps it in Scripts\\python.exe, not bin/python), every path quoted for the shell it is pasted into,
   a home with a space or an apostrophe included.
@@ -17,10 +16,12 @@ Run:  python -m unittest discover -s tests
 """
 import contextlib
 import io
+import json
 import os
 import re
 import shlex
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -37,9 +38,31 @@ def _clean_environment():
     patch = mock.patch.dict(os.environ)
     patch.start()
     for name in list(os.environ):
-        if name.startswith("DREAM_") or name in ("OPENROUTER_API_KEY", "OPENAI_API_KEY"):
+        if name.startswith(("DREAM_", "DREAMING_")) or name in ("OPENROUTER_API_KEY", "OPENAI_API_KEY"):
             del os.environ[name]
     return patch
+
+
+_opened = None  # a list while a test watches which .env files are opened
+
+
+def _audit(event, args):
+    if _opened is not None and event == "open" and isinstance(args[0], (str, bytes, os.PathLike)):
+        if os.path.basename(os.fsdecode(args[0])) == ".env":
+            _opened.append(os.fsdecode(args[0]))
+
+
+sys.addaudithook(_audit)  # for good: a hook cannot be removed, so it only listens while _opened is a list
+
+
+@contextlib.contextmanager
+def env_files_opened():
+    global _opened
+    _opened = []
+    try:
+        yield _opened
+    finally:
+        _opened = None
 
 
 class JudgeKeySeenAtNightTests(unittest.TestCase):
@@ -59,22 +82,54 @@ class JudgeKeySeenAtNightTests(unittest.TestCase):
             install.check_judge(self.home, dream, report)
         return report, out.getvalue()
 
+    def night(self, **night):
+        health = self.home / "cache" / "dream-judge-health.json"
+        health.parent.mkdir(exist_ok=True)
+        health.write_text(json.dumps({"nights": [{"date": "2026-12-21", "degraded": False, "reason": None,
+                                                  "keys": {"jev": True}},
+                                                 {"date": "2026-12-22", "degraded": False, "reason": None, **night}]}),
+                          encoding="utf-8")
+
     def test_a_key_only_in_this_terminal_is_not_a_key_the_night_has(self):
-        os.environ["OPENROUTER_API_KEY"] = KEY
+        for name in ("OPENROUTER_API_KEY", "DREAMING_OPENROUTER_API_KEY"):
+            os.environ[name] = KEY
+        self.night(degraded=True, reason="providers_off", keys={"jev": False})
         report, out = self.check()
-        self.assertEqual(report.bad_n, 1, out)  # no provider the night can use: every night degraded
-        self.assertIn("OPENROUTER_API_KEY", out)
-        self.assertIn(str(self.home / ".env"), out)
-        self.assertIn("terminal", out)
+        self.assertEqual(report.bad_n, 1, out)  # no provider the night could use
+        self.assertIn("2026-12-22", out)
+        for part in ("DREAMING_OPENROUTER_API_KEY", str(self.home / ".env"), "terminal.env_passthrough"):
+            self.assertIn(part, out)
         self.assertNotIn(KEY, out)
         self.assertNotIn(KEY[-6:], out)
 
-    def test_a_key_in_the_env_file_is_there_at_night(self):
-        os.environ["OPENROUTER_API_KEY"] = KEY  # also exported here: changes nothing
-        (self.home / ".env").write_text(f"OPENROUTER_API_KEY={KEY}\n", encoding="utf-8")
+    def test_a_key_the_last_night_had_is_there(self):
+        self.night(keys={"jev": True})
         report, out = self.check()
         self.assertEqual((report.bad_n, report.warn_n), (0, 0), out)
-        self.assertNotIn("terminal", out)
+
+    def test_before_a_night_said_so_the_check_does_not_know(self):
+        # No judged night yet; a file of 3.16 or older, which did not record keys; a night that asked another provider.
+        for case, night in (("no file", None), ("3.16", {}), ("another provider", {"keys": {"openai": True}}),
+                            ("broken", {"keys": 5})):
+            with self.subTest(case=case):
+                if night is not None:
+                    self.night(**night)
+                report, out = self.check()
+                self.assertEqual((report.bad_n, report.warn_n), (0, 1), out)
+                self.assertIn("DREAMING_OPENROUTER_API_KEY", out)
+                self.assertIn("terminal.env_passthrough", out)
+
+    def test_the_check_opens_no_env_file(self):
+        (self.home / ".env").write_text(f"OPENROUTER_API_KEY={KEY}\nDREAM_MIN_SCORE=0.5\n", encoding="utf-8")
+        with env_files_opened() as opened:
+            (self.home / ".env").read_text(encoding="utf-8")
+            self.assertTrue(opened)  # the watch works; Python 3.9 reports one read as two opens
+            opened.clear()
+            os.environ["DREAM_MIN_SCORE"] = "0.7"
+            self.check()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                install.main(["--hermes-home", str(self.home)])
+            self.assertEqual(opened, [])
 
 
 class DreamSettingsSeenAtNightTests(unittest.TestCase):
@@ -89,30 +144,23 @@ class DreamSettingsSeenAtNightTests(unittest.TestCase):
             install.main(["--hermes-home", str(self.home)])
         return out.getvalue()
 
-    def warnings_about(self, out, name):
-        return [line for line in out.splitlines() if line.lstrip().startswith("!") and name in line]
+    def lines_about(self, out, name):
+        return [line.lstrip() for line in out.splitlines() if name in line]
 
-    def test_a_setting_only_in_this_terminal_is_named(self):
+    def test_a_setting_of_this_terminal_is_named_without_a_warning(self):
         os.environ["DREAM_MIN_SCORE"] = "0.7"
         os.environ["DREAM_CONFIG"] = str(self.home / "elsewhere.json")
         out = self.run_install()
         for name in ("DREAM_MIN_SCORE", "DREAM_CONFIG"):
             with self.subTest(name=name):
-                self.assertTrue(self.warnings_about(out, name), out)
-        line = self.warnings_about(out, "DREAM_CONFIG")[0]
-        self.assertIn(str(self.home / ".env"), line)
+                lines = self.lines_about(out, name)
+                self.assertEqual(len(lines), 1, out)
+                self.assertFalse(lines[0].startswith("!"), out)
+                self.assertIn(str(self.home / ".env"), lines[0])
 
-    def test_the_same_setting_in_the_env_file_is_not_named(self):
-        os.environ["DREAM_MIN_SCORE"] = "0.7"
-        (self.home / ".env").write_text("# dreaming\nexport DREAM_MIN_SCORE='0.7'\n", encoding="utf-8")
-        out = self.run_install()
-        self.assertFalse(self.warnings_about(out, "DREAM_MIN_SCORE"), out)
-
-    def test_another_value_in_the_env_file_is_named(self):
-        os.environ["DREAM_MIN_SCORE"] = "0.7"
-        (self.home / ".env").write_text("DREAM_MIN_SCORE=0.5\n", encoding="utf-8")
-        out = self.run_install()
-        self.assertTrue(self.warnings_about(out, "DREAM_MIN_SCORE"), out)
+    def test_no_setting_no_line(self):
+        os.environ["DREAM_MIN_SCORE"] = " "
+        self.assertEqual(self.lines_about(self.run_install(), "DREAM_MIN_SCORE"), [])
 
 
 def _pwsh_words(line):

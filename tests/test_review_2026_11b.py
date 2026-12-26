@@ -11,8 +11,7 @@
 21. A pass in a home without cache/ still writes its state.
 22. A broken extraction cursor does not send the gate `backfill_days` back: what was handed over before is not handed
     over again (an add of a stored text counts as the person saying it again).
-24. The judge's key in .env is read the way Hermes reads the file: quotes with a comment after them, a BOM, the last
-    of two lines.
+24. (gone: the plugin no longer reads .env at all — test_night_environment.py)
 """
 
 import contextlib
@@ -23,7 +22,6 @@ import sqlite3
 import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from unittest import mock
 
 from test_dream import ROOT, DreamFixture, _load, dream
@@ -206,31 +204,6 @@ class BrokenCursorTests(DreamFixture):
         for i in range(5):
             self.add_message(f"Сообщение номер {i} про утренний кофе и тренировки", days_ago=10 - i)
         self.assertEqual(len(self._gate()["messages"]), 5)
-
-
-judge = _load("dream_judge_b", ROOT / "scripts/dream_judge.py")
-
-
-class EnvFileKeyTests(unittest.TestCase):
-    def _key(self, text, encoding="utf-8"):
-        with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, ".env").write_bytes(text.encode(encoding))
-            return judge.env_file_key("OPENROUTER_API_KEY", tmp)
-
-    def test_quoted_with_a_comment(self):
-        self.assertEqual(self._key('OPENROUTER_API_KEY="sk-or-v1-abc" # judge\n'), "sk-or-v1-abc")
-
-    def test_bom(self):
-        self.assertEqual(self._key("OPENROUTER_API_KEY=sk-or-v1-abc\n", "utf-8-sig"), "sk-or-v1-abc")
-
-    def test_the_last_line_wins(self):
-        self.assertEqual(self._key("OPENROUTER_API_KEY=\nOPENROUTER_API_KEY=sk-or-v1-abc\n"), "sk-or-v1-abc")
-        self.assertEqual(self._key("OPENROUTER_API_KEY=sk-old\nOPENROUTER_API_KEY=sk-or-v1-abc\n"), "sk-or-v1-abc")
-
-    def test_plain_forms_still_work(self):
-        self.assertEqual(self._key("export OPENROUTER_API_KEY='sk-or-v1-abc'\n"), "sk-or-v1-abc")
-        self.assertEqual(self._key("OPENROUTER_API_KEY=sk-or-v1-abc # judge\n"), "sk-or-v1-abc")
-        self.assertIsNone(self._key("OTHER=1\n"))
 
 
 class InstallCheckOnALegacyCodePageTests(unittest.TestCase):

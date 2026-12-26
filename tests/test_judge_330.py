@@ -37,6 +37,7 @@ from unittest import mock
 
 from test_chat_stores import CHAT_A, KEY_A
 from test_dream import EXTERNAL_CHAT, FAMILY_CHAT, dream, precheck
+from test_night_environment import env_files_opened
 from test_golden_330 import (CAT, CONFIRMED, COFFEE, FROZEN, MOVING, PROMOTED, RENT, TOURNAMENT, ZONE,
                              GoldenScenario)
 
@@ -252,9 +253,9 @@ class ConfigTests(unittest.TestCase):
         J = dream._load_judge()
         self.assertEqual(set(J.PROVIDERS), set(dream.JUDGE_PROVIDERS))
         self.assertEqual((J.PROVIDERS["jev"]["url"], J.PROVIDERS["jev"]["model"], J.PROVIDERS["jev"]["env"]),
-                         ("https://openrouter.ai/api/alpha/decisions", "typesafe/jev-1.14", "OPENROUTER_API_KEY"))
+                         ("https://openrouter.ai/api/alpha/decisions", "typesafe/jev-1.14", "DREAMING_OPENROUTER_API_KEY"))
         self.assertEqual((J.PROVIDERS["openai"]["url"], J.PROVIDERS["openai"]["model"], J.PROVIDERS["openai"]["env"]),
-                         ("https://api.openai.com/v1/decisions", "gpt-6-luna", "OPENAI_API_KEY"))
+                         ("https://api.openai.com/v1/decisions", "gpt-6-luna", "DREAMING_OPENAI_API_KEY"))
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -505,15 +506,40 @@ class KeyTests(JudgeHome):
             for key in (KEY_JEV, KEY_OAI, KEY_JEV[-10:], KEY_OAI[-10:]):
                 self.assertNotIn(key, text)
 
-    def test_the_key_comes_from_the_hermes_env_file_when_the_environment_has_none(self):
-        # Hermes strips provider keys from the environment of cron scripts; its .env holds them.
-        del os.environ["OPENROUTER_API_KEY"]
-        (self.home / ".env").write_text(f'OTHER_TOKEN=nope\nexport OPENROUTER_API_KEY="{KEY_JEV}"\r\n',
-                                        encoding="utf-8")
+    def test_the_key_comes_under_the_name_hermes_passes_to_cron_scripts(self):
+        # Hermes strips OPENROUTER_API_KEY / OPENAI_API_KEY from a cron script's environment whatever the config says;
+        # a name of its own, listed in terminal.env_passthrough, arrives.
+        del os.environ["OPENROUTER_API_KEY"], os.environ["OPENAI_API_KEY"]
+        os.environ["DREAMING_OPENROUTER_API_KEY"] = KEY_JEV
         self.judged_night()
-        jev = [r for r in self.server.requests if r["path"] == "/jev"]
-        self.assertTrue(jev)
-        self.assertEqual({r["headers"]["authorization"] for r in jev}, {f"Bearer {KEY_JEV}"})
+        self.assertTrue(self.server.requests)
+        self.assertEqual({(r["path"], r["headers"]["authorization"]) for r in self.server.requests},
+                         {("/jev", f"Bearer {KEY_JEV}")})
+
+    def test_the_judges_own_key_goes_before_the_shared_one(self):
+        os.environ["DREAMING_OPENROUTER_API_KEY"] = "sk-or-v1-" + "0c" * 24
+        self.judged_night()
+        jev = {r["headers"]["authorization"] for r in self.server.requests if r["path"] == "/jev"}
+        self.assertEqual(jev, {"Bearer sk-or-v1-" + "0c" * 24})
+
+    def test_a_night_records_which_providers_had_their_own_key(self):
+        # `install.py --check` goes by it. The shared names are set too, and do not count: no cron script gets them.
+        os.environ["DREAMING_OPENROUTER_API_KEY"] = KEY_JEV
+        self.judged_night()
+        health = Path(self.files.health).read_text(encoding="utf-8")
+        self.assertEqual(json.loads(health)["nights"][-1]["keys"], {"jev": True, "openai": False})
+        self.assertNotIn(KEY_JEV[-6:], health)
+
+    def test_a_key_that_is_only_in_the_env_file_is_not_taken(self):
+        # Rule 11 of the Hermes plugin catalog: a plugin never reads .env. Hermes hands the key over or there is none.
+        del os.environ["OPENROUTER_API_KEY"], os.environ["OPENAI_API_KEY"]
+        (self.home / ".env").write_text(f"OPENROUTER_API_KEY={KEY_JEV}\nDREAMING_OPENROUTER_API_KEY={KEY_JEV}\n",
+                                        encoding="utf-8")
+        with env_files_opened() as opened:
+            st = self.judged_night()["stats"]["judge"]
+        self.assertEqual(self.server.requests, [])
+        self.assertEqual(st["effective"], "degraded")
+        self.assertEqual(opened, [])
 
     def test_without_a_key_a_provider_is_off_for_the_night(self):
         del os.environ["OPENROUTER_API_KEY"]
@@ -1042,6 +1068,9 @@ class HealthTests(JudgeHome):
         alerts = self.nights("DDDD")
         self.assertEqual([len(a) for a in alerts], [0, 0, 1, 0])
         self.assertEqual(alerts[2][0]["nights"], 3)
+        # An update from 3.16 or older leaves the key under a name no cron script gets: the alert says what to do.
+        for part in ("DREAMING_OPENROUTER_API_KEY", "DREAMING_OPENAI_API_KEY", "terminal.env_passthrough"):
+            self.assertIn(part, alerts[2][0]["message"])
         self.clock = self.clock + timedelta(days=5)  # a week after the alert
         self.assertEqual([len(a) for a in self.nights("D")], [1])
 
@@ -1159,8 +1188,16 @@ class InstallCheckTests(unittest.TestCase):
         env = mock.patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("OPENROUTER_API_KEY", None)
-        os.environ.pop("OPENAI_API_KEY", None)
+        for name in ("OPENROUTER_API_KEY", "OPENAI_API_KEY"):
+            os.environ.pop(name, None)
+            os.environ.pop("DREAMING_" + name, None)
+
+    def last_night(self, **keys):
+        """The health file a night leaves: which provider had a key."""
+        health = self.home / "cache" / "dream-judge-health.json"
+        health.parent.mkdir(exist_ok=True)
+        health.write_text(json.dumps({"nights": [{"date": "2026-12-22", "degraded": False, "reason": None,
+                                                  "keys": keys}]}), encoding="utf-8")
 
     def check(self, **judge):
         with contextlib.redirect_stderr(io.StringIO()):
@@ -1177,19 +1214,21 @@ class InstallCheckTests(unittest.TestCase):
 
     def test_on_without_a_key_is_a_problem_and_a_key_is_never_shown(self):
         on = {"mode": "shadow", "providers": ["jev", "openai"], "send_from": "trusted", "send_sources": ["telegram"]}
+        self.last_night(jev=False, openai=False)
         report, out = self.check(**on)
         self.assertEqual(report.bad_n, 1)
-        self.assertIn("OPENROUTER_API_KEY", out)
-        (self.home / ".env").write_text(f"OPENROUTER_API_KEY={KEY_JEV}\n", encoding="utf-8")
+        self.assertIn("DREAMING_OPENROUTER_API_KEY", out)
+        self.last_night(jev=True, openai=False)
+        os.environ["DREAMING_OPENROUTER_API_KEY"] = KEY_JEV
         report, out = self.check(**on)
         self.assertEqual(report.bad_n, 0)
-        self.assertIn("OPENAI_API_KEY", out)  # the fallback has none: a warning
+        self.assertIn("DREAMING_OPENAI_API_KEY", out)  # the fallback has none: a warning
         self.assertIn("shadow", out)
         for part in (KEY_JEV, KEY_JEV[-6:]):
             self.assertNotIn(part, out)
 
     def test_a_section_that_sends_nothing_or_breaks_the_schema_is_named(self):
-        (self.home / ".env").write_text(f"OPENROUTER_API_KEY={KEY_JEV}\n", encoding="utf-8")
+        self.last_night(jev=True)
         report, out = self.check(mode="shadow", send_sources=["telegram"])
         self.assertGreater(report.warn_n, 0)
         self.assertIn("send_from", out)

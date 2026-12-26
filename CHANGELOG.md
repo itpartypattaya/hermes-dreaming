@@ -17,6 +17,117 @@ is the one in `plugin.json`.
   sends each target as one atomic core `memory` batch call, so scanning, write approval and locking still
   apply. Off by default: with the key absent or `enabled: false` nothing changes; the role name is `apply`;
   turning it off syncs the plain night prompt back and flags a still-running apply job.
+## 3.17.7 — 2026-12-26
+
+Tests only: the dream works as 3.17.6 does, with the same copy of the credential screen (holographic 0.59.10's).
+
+### Tests
+- The speed test on a megabyte of prose no longer fails by chance: its limit had almost no room, and a round that a busy machine spoiled
+  is measured again. Where the dream's own two patterns are tried is counted, not timed.
+- Tests that guarded nothing are gone, with a frozen copy of the screen that no test read (#98).
+
+## 3.17.6 — 2026-12-25
+
+The copy of the credential screen is holographic 0.59.10's (`3a82d0e`; 0.59.7's before). No new setting, no change of prompts, gates or
+stored state.
+
+### Security
+- **A password after the place it is kept in is held back in more forms**: «Die Kennwörter liegen im Tresor: …», «…, es ist Büro2026»,
+  «…, sie sind …», «… en is …», `admin_passwort = …` with any value, and a request's number that the sentence calls the password,
+  «Пароль сменили, номер заявки: …, это новый пароль». The night could offer such a sentence for durable memory with its value, and
+  the report showed it.
+
+### Fixed
+- An ordinary sentence after the place is a fact again: "stored with KeePassXC2, rotated on May 12, 2026", "it is backed up daily", "and
+  synced to Synology2NAS". One with a value after a colon, "…, ticket number: INC0045321. The new password is in Bitwarden", is still
+  held back from durable memory by the dream's own rule.
+
+## 3.17.5 — 2026-12-25
+
+The copy of the credential screen is holographic 0.59.7's (`8500a32`; 0.59.6's before). No new setting, no change of prompts, gates or
+stored state.
+
+### Security
+- **A password in one German or Dutch word with what it is for is held back**: «Das Adminpasswort ist …», «Mein Standardpasswort ist …»,
+  «Het wifiwachtwoord is …». The night could offer such a sentence for durable memory with its value, and the report showed it; only the
+  bare word and the hyphenated one («WLAN-Passwort») were known. So is a request to send such a password. «Passwortmanager» and a
+  reference in code («$adminpasswort») stay facts.
+
+### Known limits
+- «Das admin_passwort ist …», `masterpassword is …`, «Handypin» and «Passwoerter» are not known to the screen.
+
+## 3.17.4 — 2026-12-24
+
+The copy of the credential screen is holographic 0.59.6's (`ed3e3ba`; 0.59.5's before). No new setting, no change of prompts, gates or
+stored state.
+
+### Fixed
+- **The id of a request beside a password is no secret** (Codex review of #92): "For password resets, the request ID is AbC123xyz789"
+  was left out of what the night offers, and the report hid it, since 3.17.3.
+- **A PIN that is a request's number is held back**: «Пин-код — номер заявки: 482190».
+
+### Known limits
+- The dream's own rule about passwords is stricter than the screen, as before: "The password was reset by Vera, ticket number:
+  INC0045321" is still not offered for durable memory.
+
+### Changed
+- The README says that the agent sees the plugin's skill in its skill index (since Hermes 0.21.6).
+
+## 3.17.3 — 2026-12-24
+
+The copy of the credential screen is holographic 0.59.5's (`a9979f6`; 0.59.2's before). No new setting, no change of prompts, gates or
+stored state.
+
+### Fixed
+- **A password said after the place it is kept in is held back**: "The password is stored in KeePassXC2, it is …", "Пароль
+  хранится в KeePassXC2, он …", and the same in the other languages the screen knows. The night could offer such a fact for
+  durable memory, and the report could show it.
+
+### Changed
+- A comment of the copy names an invented person, not a real one.
+
+## 3.17.2 — 2026-12-24
+
+The copy of the credential screen is holographic 0.59.2's (`7b73551`; 0.58.1's before). No new setting, no change of
+prompts, gates or stored state.
+
+### Changed
+- **The night holds back more secrets**: a login and its password after what they open ("Доступ к серверу: admin/…",
+  "Учётка vera/…", "Login: admin/…"), and a password or a key shaped like a name when nothing in the sentence says that a name
+  is what it is ("Пароль сервера … работает").
+- The dream's own rule on passwords is as before, and stricter: a fact that names the manager a password is kept in
+  ("… пароль от Wi-Fi в KeePassXC2") is stored by the provider now, and still not offered by the night.
+
+## 3.17.1 — 2026-12-23
+
+The copy of the credential screen is holographic 0.58.1's (`d2d0657`; 0.54.4's before). No new setting, no change of
+prompts, gates or stored state.
+
+### Changed
+- **The night holds back more secrets**: a fact, a memory entry or a message with a Hugging Face or an npm token, a login
+  and its password after `credentials:`, a password, a token or a PIN said in a sentence with whose it is in between
+  ("Password of the club admin panel …"), or a bank card's number beside the word "card". Its text is not shown, and it is
+  not offered for durable memory.
+- **It no longer holds back** an address in Alaska (`Anchorage, AK 99501`) or `SORT_KEY=created_at`.
+- The provider also refuses to store an order to an agent that nobody stands behind. That rule is about storing, not
+  recalling; the night does not apply it, as before.
+
+## 3.17.0 — 2026-12-23
+
+Only for those who turned the cloud judge on; it is off by default. **After this update the judge has no key until you
+do the step below**: the nights run on the rules alone, and the third such night raises an alert that says what to do.
+
+### Changed
+- **The plugin no longer reads `.env`; the judge's keys come through Hermes.** Rule 11 of the Hermes plugin catalog
+  forbids reading that file. The keys have names of their own now, `DREAMING_OPENROUTER_API_KEY` and
+  `DREAMING_OPENAI_API_KEY`: put the values in `~/.hermes/.env` and the names in `terminal.env_passthrough` of
+  `config.yaml`. `OPENROUTER_API_KEY` / `OPENAI_API_KEY` cannot be passed to a cron script this way and work only for a
+  pass run by hand in a shell that has them. A listed variable is visible to the agent's terminal too: use a separate key
+  with a small limit.
+- **`install.py --check` says whether the last night had each key** instead of looking in `.env`. The judge's health file
+  keeps a yes or no per provider for it, never a key. Before the first such night the check says that it cannot know.
+- `install.py` still names `DREAM_*` settings of the terminal it runs in, now as a note: it no longer compares them with
+  the lines in `.env`.
 
 ## 3.16.1 — 2026-12-23
 
