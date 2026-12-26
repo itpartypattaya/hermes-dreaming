@@ -587,6 +587,36 @@ A quiet night prints `{"wakeAgent": false}` and the agent never starts — the w
 mark what they showed and, with the cloud judge on, send pairs to its providers. To look without consequences,
 use `dream.py --dry-run`.
 
+## Apply mode (ops_apply)
+
+Small local models spend most of the nightly budget on failed `memory` tool calls (a paraphrase as
+`old_text`, a wrong tool name, a budget refusal). Apply mode moves the writing out of the model's hands.
+
+Set `"ops_apply": {"enabled": true}` in `dreaming.json`, then run `install_cron.py` (or `install.py`):
+it appends `OPS_APPLY_SUFFIX` to the nightly job's prompt and adds a `no_agent` job running
+`dream-apply.py` (`--apply-schedule`, default `15 3 * * *`, after the night). The night is told to make
+no `memory` call and to end its answer with one fenced block:
+
+    ```dream-ops
+    {"ops": [{"action": "add", "target": "user", "content": "<new entry>"},
+             {"action": "patch", "target": "memory", "anchor": "<2-6 words copied from the entry>",
+              "content": "<complete new entry text>"},
+             {"action": "remove", "target": "memory", "anchor": "<2-6 words copied from the entry>"}]}
+    ```
+
+`dream-apply.py` reads the newest night's block from the session log, resolves each anchor against the live
+`MEMORY.md` / `USER.md` (exact, substring, then word overlap — an anchor that matches nothing or more than
+one entry is skipped and named), enforces the night's caps (6 changes, 3 adds) and each file's char limit,
+and sends each target as one atomic core `memory` batch call — the same caller path a model tool call takes,
+so scanning, write approval and locking still apply. Output: nothing when every op applied or there was no
+block; one summary line with the skipped ops and their reasons otherwise. `--dry-run` resolves and reports
+without writing; `--from-text FILE` takes the block from a file; `--window-hours` / `ops_apply.window_hours`
+(default 36) bound how far back the night's session is looked up.
+
+Turning apply mode off: remove or set `enabled: false`; the next installer run syncs the plain night
+prompt back (`stale-stock`) and flags a still-running apply job as excluded from `expected_roles`. The
+role name is `apply`. Everything else in `dreaming.json` is unchanged.
+
 ## Configuration
 
 `~/.hermes/dreaming.json` (or `$DREAM_CONFIG`); see `skills/dreaming/examples/dreaming.example.json`.
@@ -608,6 +638,7 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
 | `fact_source`, `fact_store_path`, `fact_table`, `fact_columns` | where candidate facts come from (above). Env: `DREAM_FACT_SOURCE`, `DREAM_FACT_STORE`. With holographic leave `fact_store_path` out: a store other than the one it writes to is only reviewed — no confirmation, trust vote, keywords, change or extraction |
 | `extra_fact_sources` | more fact stores read beside the main one, read-only, their facts labelled `<label>#<id>` — see [Extra fact sources](#extra-fact-sources). Absent: nothing changes |
 | `durable_memory_paths` | files that already are memory (dedupe targets) |
+| `ops_apply.enabled`, `ops_apply.window_hours` | apply mode: the night writes a `dream-ops` JSON block and `dream-apply.py` (no_agent job) applies it instead of `memory` tool calls; default off, window 36 h — README, «Apply mode» |
 | `memory_char_limits` | char limits of MEMORY.md / USER.md. **Leave it out** and the limits are read from Hermes' own `memory.memory_char_limit` / `user_char_limit`; the example's numbers are the core defaults and will misreport an install that raised them |
 | `pending.dir`, `pending.alert_min`, `pending.alert_days` | the approval queue (`pending/memory`): when ≥`alert_min` writes have waited longer than `alert_days`, one alert is raised |
 | `pinned_markers` | entries with these markers are never asked about |

@@ -68,6 +68,7 @@ in each of them (`references/scoring.md`, "Every language").
   `--list` shows what is muted and how old; `--undo <id>` lifts a mistake. A "merge?" question (step 7e):
   `--not-duplicates D-17` (the human said they are different), `--stale D-17` (the merge answered
   `changed_since`), `--undo D-17`.
+- **Apply mode (opt-in):** with `"ops_apply": {"enabled": true}` in `dreaming.json` the night prompt ends with an APPLY MODE section instead of the `memory` tool instructions: write the edits into one fenced `dream-ops` JSON block and the `no_agent` gate `dream-apply.py` (installed next to the other gates, after the night) applies them. See «Apply mode» below.
 - **Clean the copies of forgotten facts now** (every pass does it first anyway):
   `python3 "${HERMES_SKILL_DIR}/scripts/dream.py" --forget-sweep`; between nights the `no_agent` gate
   `dream-forget-sweep.py` (installed next to the other gates) does the same without the model.
@@ -413,6 +414,27 @@ in each of them (`references/scoring.md`, "Every language").
    questions that need the human's answer, one line "won't ask again" for anything rejected by
    their answer. No scores, themes, empty sections, `fact_id`s, JSON or paths. Do not call an entry
    `pending` when `memory.write_approval=false`.
+
+## Apply mode (ops_apply)
+
+Small local models spend most of the nightly budget on failed `memory` tool calls. With
+`"ops_apply": {"enabled": true}` in `dreaming.json` the installer appends `OPS_APPLY_SUFFIX` to the night
+prompt and creates a third job, the `no_agent` gate `dream-apply.py` (`--apply-schedule`, default
+`15 3 * * *`, after the night). The night then ends its answer with one fenced block:
+
+    ```dream-ops
+    {"ops": [{"action": "add", "target": "user", "content": "<new entry>"},
+             {"action": "patch", "target": "memory", "anchor": "<2-6 words from the entry>", "content": "<complete new entry>"},
+             {"action": "remove", "target": "memory", "anchor": "<2-6 words from the entry>"}]}
+    ```
+
+The model makes no `memory` call. `dream-apply.py` reads the newest night's block from `state.db`, resolves
+each anchor against the live MEMORY.md / USER.md (exact, substring, word overlap — ambiguous or missing
+anchors are skipped and reported), enforces the night caps (6 ops, 3 adds) and the store char limit, and
+applies each target in one atomic core `memory` batch call — the same path a model tool call takes, so
+scanning, write-approval and locking still apply. It prints one report line only when something was skipped
+(plus the skipped reasons), is silent when every op applied and when there was no block. `--dry-run` reports
+without changing anything; `--from-text FILE` takes the block from a file. Details: README, «Apply mode».
 
 ## Pitfalls
 

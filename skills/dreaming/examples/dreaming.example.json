@@ -6,6 +6,9 @@
   "_comment_cron": "Expected cron roles for install/check. Excluded roles are not created; this never pauses existing jobs. [] deliberately expects no jobs.",
   "cron": {"expected_roles": ["night", "extract", "sweep"]},
 
+  "_comment_ops_apply": "Apply mode for small local models: the night prompt ends with an APPLY MODE section asking for one fenced dream-ops JSON block instead of memory tool calls; the installer adds a no_agent job (dream-apply.py) that applies it after the night. Off: everything as before.",
+  "ops_apply": {"enabled": false, "window_hours": 36},
+
   "trusted_chat_ids": ["-1001234567890"],
   "trust_private_chats": true,
   "trust_sessions_without_chat": true,
