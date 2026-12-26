@@ -298,7 +298,8 @@ class GateCopiesAgreeWithTheDream(unittest.TestCase):
 
     def test_the_gate_lists_name_the_same_scripts(self):
         self.assertEqual(set(install.GATES),
-                         {install_cron.DREAM_SCRIPT, install_cron.EXTRACT_SCRIPT, install_cron.SWEEP_SCRIPT})
+                         {install_cron.DREAM_SCRIPT, install_cron.EXTRACT_SCRIPT, install_cron.SWEEP_SCRIPT,
+                          install_cron.APPLY_SCRIPT})
         self.assertEqual(set(install.SKILL_GATES), {install_cron.DREAM_SCRIPT, install_cron.EXTRACT_SCRIPT})
         self.assertEqual(set(dream.DREAM_JOB_SCRIPTS), set(install.SKILL_GATES))
 

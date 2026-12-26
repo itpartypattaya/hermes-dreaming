@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
-GATES = ("dream-precheck.py", "dream-extract-precheck.py", "dream-forget-sweep.py")
+GATES = ("dream-precheck.py", "dream-extract-precheck.py", "dream-forget-sweep.py", "dream-apply.py")
 # Gates of jobs that load the skill (the forget sweep is a no_agent job: no skill, no model).
 SKILL_GATES = ("dream-precheck.py", "dream-extract-precheck.py")
 EXAMPLE = SKILL_DIR / "examples" / "dreaming.example.json"

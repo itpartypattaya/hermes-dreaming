@@ -75,7 +75,7 @@ class GateCopyTests(unittest.TestCase):
         gate = self.home / "scripts" / script
         self.assertEqual(gate.read_text(encoding="utf-8"), PREVIOUS, "a cut-off copy replaced the working gate")
         leftovers = sorted(p.name for p in gate.parent.iterdir()
-                           if p.name not in (ic.DREAM_SCRIPT, ic.EXTRACT_SCRIPT, ic.SWEEP_SCRIPT))
+                           if p.name not in (ic.DREAM_SCRIPT, ic.EXTRACT_SCRIPT, ic.SWEEP_SCRIPT, ic.APPLY_SCRIPT))
         self.assertEqual(leftovers, [], "a temporary file stayed in scripts/")
 
     def test_upgrade_cut_off_while_copying_keeps_the_previous_gate(self):
