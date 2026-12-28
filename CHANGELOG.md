@@ -3,6 +3,17 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.17.8 — 2026-12-28
+
+The copy of the credential screen is holographic 0.61.1's (`ee24e8a`; 0.59.10's before). One pattern differs. No new setting, no change of
+prompts, gates or stored state, or of what is held back.
+
+### Security
+- **One message can no longer keep the night from ending.** The screen's check for a thing's name after a login ("Login: vera/Shop2025App")
+  tried every way to divide a run of capitals into words: 32 letters took a quarter of a second, and 60 would take hours. The dream runs the
+  screen over every message of its window, so anybody who writes to the agent could stop it. Such a run is read in one way now. In 3.17.2–3.17.7;
+  found by the review of the Hermes plugin catalog.
+
 ## 3.17.7 — 2026-12-26
 
 Tests only: the dream works as 3.17.6 does, with the same copy of the credential screen (holographic 0.59.10's).
