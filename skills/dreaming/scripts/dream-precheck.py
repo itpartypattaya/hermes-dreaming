@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -138,6 +139,42 @@ DEFAULT_MEMORY_FULL_PCT = 85
 # job hanging until the scheduler's own script timeout (Hermes: 1 h by default)
 # — that ends in a raw scheduler alert instead of the one-line `dream_error`.
 DEFAULT_TIMEOUT_SEC = 600
+
+# Apply mode (ops_apply): the night names an entry by its NUMBER in this list instead of quoting text
+# (text anchors matched the wrong entry in other scripts), and dream-apply.py applies an op only while
+# that entry is still exactly the text shown here. The numbering is the core's §-entries, in file order.
+ENTRY_DELIMITER = "\n§\n"
+LEADING_DELIMITER_RE = re.compile("^[\\s\ufeff]*§[ \t]*\r?\n")
+MEMORY_FILES = (("memory", "MEMORY.md"), ("user", "USER.md"))
+
+
+def ops_apply_enabled(home=None):
+    """`ops_apply.enabled` of dreaming.json — the same switch install_cron.py reads."""
+    path = os.environ.get("DREAM_CONFIG") or str((home or HOME) / "dreaming.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return False
+    section = data.get("ops_apply") if isinstance(data, dict) else None
+    return isinstance(section, dict) and section.get("enabled") is True
+
+
+def numbered_entries(home=None):
+    """[{n, target, text}] — every durable memory entry, MEMORY.md then USER.md, split as the core does."""
+    base = Path(home or HOME)
+    out = []
+    for target, name in MEMORY_FILES:
+        try:
+            raw = (base / "memories" / name).read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError):
+            continue
+        raw = LEADING_DELIMITER_RE.sub("", raw, count=1)
+        for entry in raw.split(ENTRY_DELIMITER):
+            entry = entry.strip()
+            if entry:
+                out.append({"n": len(out) + 1, "target": target, "text": entry})
+    return out
 
 
 def _precheck_config():
@@ -320,6 +357,11 @@ def main():
     if compact is None:
         print(json.dumps({"wakeAgent": False}, ensure_ascii=False))
     else:
+        if ops_apply_enabled(HOME):
+            # Apply mode: hand the night the numbered entries so its ops can name one by number.
+            entries = numbered_entries(HOME)
+            if entries:
+                compact["memory_entries"] = entries
         print(json.dumps(compact, ensure_ascii=False, separators=(",", ":")))
     return 0
 

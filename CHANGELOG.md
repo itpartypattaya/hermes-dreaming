@@ -6,7 +6,24 @@ is the one in `plugin.json`.
 ## Unreleased
 
 ### Added
-- **Apply mode (`ops_apply`), for small local models.** placeholder
+- **Apply mode (`ops_apply`), for small local models.** The night spent most of its budget on `memory` tool
+  calls that failed — a paraphrase as `old_text`, a missing tool, a budget refusal — and ran 11 nights on a
+  local 9B model with tool errors in every one of them. With `"ops_apply": {"enabled": true}` in `dreaming.json`
+  the pre-check numbers every durable entry in the JSON it hands the night (`memory_entries`: `{n, target,
+  text}`), the installer appends an APPLY MODE section to the night prompt (no `memory` call; edits reported
+  as **proposed**; one fenced `dream-ops` block) and a `no_agent` job `dream-apply.py` (new, default
+  `15 3 * * *`, after the night) runs it. Each op names an entry by its number (`n`) or adds a new one; an
+  op applies only while that entry is still exactly the text the night was shown — text anchors and their
+  word-overlap match are gone, so any script works and an entry edited in between is skipped, not clobbered.
+  Ops that share a `group` label apply together or not at all (a merge: patch one entry, remove another).
+  Only the newest night is looked at, only once it has finished, and a block is applied once (session id +
+  block hash in the report's `ledger`). The result (saved, waiting for approval, skipped) is printed through
+  the apply job's delivery — the same place the night's report goes — and a skipped item is released from
+  the night's cooldown so it comes back. The script exits 0 when `ops_apply.enabled` is not true; while it
+  is true an explicit `cron.expected_roles` list gets `apply` added (the example config's
+  night/extract/sweep now creates the apply job; `[]` still expects none). `cache/dream-apply.json` is
+  written 0600 and cleaned by the forget sweep; the core interpreter lookup also covers Windows and the
+  container venv. Off by default: with the key absent or `enabled: false` nothing changes.
 
 ## 3.17.8 — 2026-12-28
 

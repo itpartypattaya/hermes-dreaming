@@ -179,17 +179,22 @@ DREAM_PROMPT = (
 OPS_APPLY_SUFFIX = (
     " APPLY MODE — HOW MEMORY EDITS HAPPEN TONIGHT (turned on by ops_apply in dreaming.json; it "
     "replaces the memory-tool instructions above): do NOT call the memory tool tonight. Decide "
-    "every add, patch and remove exactly as above. Then end your answer with ONE fenced block: "
-    "```dream-ops\n{\"ops\": [ ... ]}\n``` "
-    "where each op is {\"action\": \"add\" | \"patch\" | \"remove\", \"target\": \"memory\" | "
-    "\"user\", \"anchor\": \"...\", \"content\": \"...\"}. add: content is the new entry (no "
-    "anchor). patch: anchor is 2-6 distinctive words identifying the entry, content is the COMPLETE "
-    "new entry text. remove: anchor only. The anchor is a short piece of the entry copied from the "
-    "memory block of your system prompt or from nearest_entry.full_entry — not the whole entry; a "
-    "deterministic script resolves it against the live file and skips an op whose anchor does not "
-    "match exactly one entry. Limits: at most 6 ops, at most 3 adds. Valid JSON only (double "
-    "quotes, no comments, no trailing comma). No edits: no block. Put the block after your report "
-    "lines. The script applies it after your answer; you still report the edits as usual."
+    "every add, patch and remove exactly as above. The JSON handed to you numbers every durable "
+    "memory entry in `memory_entries` — each {\"n\": <number>, \"target\": \"memory\" | \"user\", "
+    "\"text\": \"...\"}; the same entries as the memory block of your system prompt. Then end your "
+    "answer with ONE fenced block: ```dream-ops\n{\"ops\": [ ... ]}\n``` where each op is "
+    "{\"action\": \"add\" | \"patch\" | \"remove\", \"n\": <entry number>, \"target\": \"memory\" | "
+    "\"user\", \"content\": \"...\", \"group\": \"...\"}. add: target and content are the new entry "
+    "(no n). patch: n is the number of the entry to rewrite, content is the COMPLETE new entry text. "
+    "remove: n only. A deterministic script applies an op only while that numbered entry is still "
+    "exactly the text you were shown, and skips it otherwise (the file changed since, or the text "
+    "appears twice); it applies an entry by its number only, never by quoted text. Ops that belong "
+    "together — a merge: patch one entry and remove another — share the same `group` label (any "
+    "short string); if one op of a group is skipped, none of the group is applied. Limits: at most "
+    "6 ops, at most 3 adds. Valid JSON only (double quotes, no comments, no trailing comma). No "
+    "edits: no block. Put the block after your report lines. Report the edits as PROPOSED — the "
+    "script applies them after your answer and the result is reported separately; do not write "
+    "that they are saved."
 )
 
 EXTRACT_PROMPT = (
@@ -537,6 +542,12 @@ def expected_roles(home, config=None):
     if (not isinstance(roles, list) or any(not isinstance(r, str) or r not in ROLES for r in roles)
             or len(set(roles)) != len(roles)):
         raise ValueError("cron.expected_roles must be a list of distinct night/extract/apply/sweep roles")
+    if roles and "apply" not in roles and ops_apply_enabled(home):
+        # Apply mode is on and other jobs are expected: the apply job is what consumes the night's
+        # block — without it the mode would change the prompt and write nothing, silently. So an
+        # explicit list (e.g. the example config's night/extract/sweep) gets `apply` added. `[]`
+        # still expects no jobs at all.
+        roles = list(roles) + ["apply"]
     return roles
 
 

@@ -420,21 +420,30 @@ in each of them (`references/scoring.md`, "Every language").
 Small local models spend most of the nightly budget on failed `memory` tool calls. With
 `"ops_apply": {"enabled": true}` in `dreaming.json` the installer appends `OPS_APPLY_SUFFIX` to the night
 prompt and creates a third job, the `no_agent` gate `dream-apply.py` (`--apply-schedule`, default
-`15 3 * * *`, after the night). The night then ends its answer with one fenced block:
+`15 3 * * *`, after the night). The pre-check numbers every durable entry in the JSON it hands over
+(`memory_entries`: `{n, target, text}` — the same entries as the memory block of the system prompt), and
+the night ends its answer with one fenced block naming entries by that number:
 
     ```dream-ops
     {"ops": [{"action": "add", "target": "user", "content": "<new entry>"},
-             {"action": "patch", "target": "memory", "anchor": "<2-6 words from the entry>", "content": "<complete new entry>"},
-             {"action": "remove", "target": "memory", "anchor": "<2-6 words from the entry>"}]}
+             {"action": "patch", "n": 12, "content": "<complete new entry>", "group": "m"},
+             {"action": "remove", "n": 7, "group": "m"}]}
     ```
 
-The model makes no `memory` call. `dream-apply.py` reads the newest night's block from `state.db`, resolves
-each anchor against the live MEMORY.md / USER.md (exact, substring, word overlap — ambiguous or missing
-anchors are skipped and reported), enforces the night caps (6 ops, 3 adds) and the store char limit, and
-applies each target in one atomic core `memory` batch call — the same path a model tool call takes, so
-scanning, write-approval and locking still apply. It prints one report line only when something was skipped
-(plus the skipped reasons), is silent when every op applied and when there was no block. `--dry-run` reports
-without changing anything; `--from-text FILE` takes the block from a file. Details: README, «Apply mode».
+The model makes no `memory` call and reports its edits as **proposed**. `dream-apply.py` looks at the
+newest night only, once it has finished (a session still running has no final answer), takes the numbered
+entries from that night's prompt, and applies a patch/remove only while the numbered entry is still
+exactly the text the night was shown — an entry edited or removed since, or a text that appears twice, is
+skipped and named. Ops that share a `group` label apply together or not at all (a merge: patch one entry,
+remove another). It enforces the night caps (6 ops, 3 adds) and the store char limit, applies each target
+in one atomic core `memory` batch call (the same path a model tool call takes, so scanning, write-approval
+and locking still apply), and prints the result (saved, waiting for approval, skipped) through the apply
+job's delivery — the same place the night's report goes — without the JSON block. A block is applied once:
+the session id and the block hash are kept in `cache/dream-apply.json` (0600, cleaned by the forget
+sweep). A skipped item is released from the night's cooldown (seen/asked keys cleared) so the next night
+shows it again. Switch off: the script exits 0 and does nothing. `--dry-run` reports without changing
+anything; `--from-text FILE` takes the night's answer from a file (`--entries FILE` for its numbered
+entries). Details: README, «Apply mode».
 
 ## Pitfalls
 
