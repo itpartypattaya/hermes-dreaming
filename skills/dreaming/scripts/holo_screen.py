@@ -1,5 +1,5 @@
 # The holographic memory provider's screen for secrets and instructions to the assistant — a verbatim copy.
-# Source: itpartypattaya/hermes-plugin-holographic 0.59.10 (`3a82d0e`), `screen.py`; MIT, (c) its authors.
+# Source: itpartypattaya/hermes-plugin-holographic 0.61.1 (`ee24e8a`), `screen.py`; MIT, (c) its authors.
 # Copied whole by tools/vendor_screen.py. Do not edit here — run the tool again; tests/test_holographic_017.py
 # compares this file with the provider's source.
 # flake8: noqa
@@ -1439,7 +1439,10 @@ _RE_NO_LOGIN = re.compile(
 _RE_A_SERVICE = re.compile(r"(?<!\w)(?:(?-i:[A-Z][a-z]+(?:[A-Z][a-z]*)*)|github|gitlab|instagram|telegram|skype|проект\w{0,2}|projects?)(?!\w)",
                            re.IGNORECASE)
 _RE_PLAIN_LOGIN = re.compile(r"[a-z][a-z0-9._+-]*|\+?\d{5,}")  # a small letter first, or a phone or an account's number
-_RE_TITLED = re.compile(r"(?:[A-Z][a-z]+|[A-Z]{2,})+(?P<number>\d{1,4})(?:[A-Z][A-Za-z]+|[A-Z]\d{1,2}|K)")  # a thing's name: Shop2025App, Stage2Prod, Premium4K
+# A thing's name: Shop2025App, Stage2Prod, Premium4K, CRMShop2Prod. Words with a capital, or in capitals, two letters and more. A run
+# of capitals is read in one way only: all of it, or all but the last, which begins the next word. Were "ABCD" also "AB" and
+# "CD", 60 capitals would take hours.
+_RE_TITLED = re.compile(r"(?:(?:(?:[A-Z]{2,})?[A-Z][a-z]+)+(?:[A-Z]{2,})?|[A-Z]{2,})(?P<number>\d{1,4})(?:[A-Z][A-Za-z]+|[A-Z]\d{1,2}|K)")
 _RE_A_WAY = re.compile(r"(?<!\w)(?:через|на|в|во|для|по|с|via|with|on|in|for|by|through)(?!\w)", re.IGNORECASE)
 _RE_PAIR_SIGN = re.compile(r"[/:]")
 
@@ -2369,5 +2372,5 @@ def _sendable(content: str) -> bool:
     return _recall_problem(content) is None and not _secret_in(content)
 
 
-SOURCE_VERSION = "0.59.10"
-SOURCE_COMMIT = "3a82d0e"
+SOURCE_VERSION = "0.61.1"
+SOURCE_COMMIT = "ee24e8a"

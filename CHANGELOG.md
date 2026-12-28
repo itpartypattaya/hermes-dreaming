@@ -6,17 +6,19 @@ is the one in `plugin.json`.
 ## Unreleased
 
 ### Added
-- **Apply mode (`ops_apply`), for small local models.** The night spent most of its budget on `memory` tool
-  calls that failed — a paraphrase as `old_text`, a missing tool, a budget refusal — and ran 11 nights on a
-  local 9B model with tool errors in every one of them. With `"ops_apply": {"enabled": true}` in `dreaming.json`
-  the installer appends an APPLY MODE section to the night prompt: make no `memory` call, end the answer with
-  one fenced `dream-ops` JSON block (`add` / `patch` / `remove`, `anchor` = 2-6 words from the entry). A
-  `no_agent` job, `dream-apply.py` (new, default `15 3 * * *`, after the night), reads that block from the
-  session log, resolves anchors against the live `MEMORY.md` / `USER.md` (exact, substring, word overlap;
-  ambiguous or missing ones are skipped and named), keeps the night caps and each file's char limit, and
-  sends each target as one atomic core `memory` batch call, so scanning, write approval and locking still
-  apply. Off by default: with the key absent or `enabled: false` nothing changes; the role name is `apply`;
-  turning it off syncs the plain night prompt back and flags a still-running apply job.
+- **Apply mode (`ops_apply`), for small local models.** placeholder
+
+## 3.17.8 — 2026-12-28
+
+The copy of the credential screen is holographic 0.61.1's (`ee24e8a`; 0.59.10's before). One pattern differs. No new setting, no change of
+prompts, gates or stored state, or of what is held back.
+
+### Security
+- **One message can no longer keep the night from ending.** The screen's check for a thing's name after a login ("Login: vera/Shop2025App")
+  tried every way to divide a run of capitals into words: 32 letters took a quarter of a second, and 60 would take hours. The dream runs the
+  screen over every message of its window, so anybody who writes to the agent could stop it. Such a run is read in one way now. In 3.17.2–3.17.7;
+  found by the review of the Hermes plugin catalog.
+
 ## 3.17.7 — 2026-12-26
 
 Tests only: the dream works as 3.17.6 does, with the same copy of the credential screen (holographic 0.59.10's).
