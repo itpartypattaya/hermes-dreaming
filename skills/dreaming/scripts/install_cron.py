@@ -296,11 +296,17 @@ def _existing(listed, script):
     return [j for j in listed if (j or {}).get("script") == script]
 
 
+def config_path(home):
+    """$DREAM_CONFIG (what dream.py and dream-precheck.py read), else <home>/dreaming.json."""
+    env = os.environ.get("DREAM_CONFIG")
+    return Path(env) if env else Path(home) / "dreaming.json"
+
+
 def ops_apply_enabled(home):
     """`ops_apply.enabled` of dreaming.json: the night prompt carries OPS_APPLY_SUFFIX and an
     `apply` cron job runs dream-apply.py. Missing/malformed config → False."""
     try:
-        cfg = json.loads((Path(home) / "dreaming.json").read_text(encoding="utf-8"))
+        cfg = json.loads(config_path(home).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
     section = cfg.get("ops_apply") if isinstance(cfg, dict) else None
@@ -455,7 +461,7 @@ def skill_ref():
 
 ROLES = {"night": DREAM_SCRIPT, "extract": EXTRACT_SCRIPT, "apply": APPLY_SCRIPT, "sweep": SWEEP_SCRIPT}
 DEFAULTS = {"dream_schedule": "0 3 * * *", "extract_schedule": "30 2 * * 1",
-            "apply_schedule": "15 3 * * *", "sweep_schedule": "*/15 * * * *",
+            "apply_schedule": "*/15 3-9 * * *", "sweep_schedule": "*/15 * * * *",
             "deliver": "local", "name_prefix": "Dreaming", "model": None, "provider": None}
 SCHEDULE_FLAGS = {"night": "dream_schedule", "extract": "extract_schedule",
                   "apply": "apply_schedule", "sweep": "sweep_schedule"}
@@ -528,7 +534,7 @@ def read_jobs(home):
 
 
 def expected_roles(home, config=None):
-    path = Path(config or os.environ.get("DREAM_CONFIG") or Path(home) / "dreaming.json")
+    path = Path(config) if config else config_path(home)
     default = list(ROLES) if ops_apply_enabled(home) else [r for r in ROLES if r != "apply"]
     try:
         cfg = json.loads(path.read_text(encoding="utf-8"))

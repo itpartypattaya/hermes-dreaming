@@ -680,7 +680,8 @@ Small local models spend most of the nightly budget on failed `memory` tool call
 
 Set `"ops_apply": {"enabled": true}` in `dreaming.json`, then run `install_cron.py` (or `install.py`): it
 appends `OPS_APPLY_SUFFIX` to the nightly job's prompt and adds a `no_agent` job running `dream-apply.py`
-(`--apply-schedule`, default `15 3 * * *`, after the night). In apply mode the pre-check numbers every
+(`--apply-schedule`, default `*/15 3-9 * * *` — every 15 minutes through the night, so a slow night that
+ends after 03:15 is still applied; the ledger makes the repeated runs safe). In apply mode the pre-check numbers every
 durable entry in the JSON it hands the night (`memory_entries`: `{n, target, text}`), and the night makes
 no `memory` call: it reports its edits as **proposed** and ends its answer with one fenced block:
 
@@ -694,16 +695,22 @@ A patch or remove names the entry by its number `n` — never by quoted text, so
 paraphrase cannot select the wrong one. `dream-apply.py` looks at the **newest** night only, and only
 once it has finished (a session still running has no final answer); an older night with a block is never
 reused. An op applies only while the numbered entry is still exactly the text the night was shown — the
-entry edited or removed since, or a text that appears twice, is skipped and named. Ops that share a
-`group` label apply together or not at all (a merge: patch one entry, remove another). The script enforces
-the night caps (6 ops, 3 adds) and each file's char limit, and sends each target as one atomic core
-`memory` batch call — the same caller path a model tool call takes, so scanning, write approval and
-locking still apply. The result (saved, waiting for approval, skipped) is printed whenever there was a
-block, through the apply job's delivery — the same place the night's report goes — without the JSON block;
-nothing is printed when there was no block. A block is applied once: the session id and the block's hash
-are kept in the report's `ledger`. A skipped item does not stay on the night's cooldown (its seen/asked
-keys are cleared), so the next night shows it again. `cache/dream-apply.json` is written with mode 0600 and
-cleaned by the forget sweep. With `ops_apply.enabled` not true the script exits 0 and does nothing.
+entry edited or removed since, or a text that appears twice, is skipped and named. Adds and patches are
+written before any remove, so a remove never lands ahead of the patch or add it belongs to. Ops that
+share a `group` label apply together or not at all (a merge: patch one entry, remove another), and a
+remove without a group is skipped when any add or patch of the block was skipped (a small model
+sometimes forgets `group`). The script enforces the night caps (6 ops, 3 adds) and each file's char
+limit, and sends each target as one atomic core `memory` batch call — the same caller path a model tool
+call takes, so scanning, write approval and locking still apply. The result (saved, waiting for
+approval, skipped) is printed whenever there was a block, through the apply job's delivery — the same
+place the night's report goes — without the JSON block; nothing is printed when there was no block. A
+block is applied once: the session id and the block's hash are kept in the report's `ledger`, a block
+whose JSON could not be read included (its error is printed once, not every 15 minutes). A skipped item
+does not stay on the night's cooldown: its keys from `seen._pending` are cleared (a skipped add releases
+the night's pending keys, since the cooldown is stored under the candidate fact's text), so the next
+night shows it again. `cache/dream-apply.json` is written with mode 0600 and holds no entry text — action,
+number and result only (the text goes to stdout); the forget sweep still cleans an older report that
+carried text. With `ops_apply.enabled` not true the script exits 0 and does nothing.
 `--dry-run` plans and reports without writing; `--from-text FILE` takes the night's answer from a file
 (`--entries FILE` for its numbered entries); `--window-hours` / `ops_apply.window_hours` (default 36)
 bound how old the newest night may be.

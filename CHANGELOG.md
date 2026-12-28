@@ -12,18 +12,25 @@ is the one in `plugin.json`.
   the pre-check numbers every durable entry in the JSON it hands the night (`memory_entries`: `{n, target,
   text}`), the installer appends an APPLY MODE section to the night prompt (no `memory` call; edits reported
   as **proposed**; one fenced `dream-ops` block) and a `no_agent` job `dream-apply.py` (new, default
-  `15 3 * * *`, after the night) runs it. Each op names an entry by its number (`n`) or adds a new one; an
+  `*/15 3-9 * * *` — every 15 minutes through the night, so a slow night that ends after 03:15 is still
+  applied) runs it. Each op names an entry by its number (`n`) or adds a new one; an
   op applies only while that entry is still exactly the text the night was shown — text anchors and their
   word-overlap match are gone, so any script works and an entry edited in between is skipped, not clobbered.
-  Ops that share a `group` label apply together or not at all (a merge: patch one entry, remove another).
-  Only the newest night is looked at, only once it has finished, and a block is applied once (session id +
-  block hash in the report's `ledger`). The result (saved, waiting for approval, skipped) is printed through
-  the apply job's delivery — the same place the night's report goes — and a skipped item is released from
-  the night's cooldown so it comes back. The script exits 0 when `ops_apply.enabled` is not true; while it
-  is true an explicit `cron.expected_roles` list gets `apply` added (the example config's
+  Ops that share a `group` label apply together or not at all (a merge: patch one entry, remove another);
+  adds and patches are written before any remove, and a remove without a group is skipped when any add or
+  patch of the block was skipped. Only the newest night is looked at, only once it has finished, and a block
+  is applied once (session id + block hash in the report's `ledger`; a block whose JSON could not be read
+  goes in too, so its error prints once). The result (saved, waiting for approval, skipped) is printed
+  through the apply job's delivery — the same place the night's report goes — and a skipped item is
+  released from the night's cooldown (the keys the night recorded in `seen._pending`; a skipped add
+  releases the night's keys) so it comes back. The script exits 0 when `ops_apply.enabled` is not true;
+  while it is true an explicit `cron.expected_roles` list gets `apply` added (the example config's
   night/extract/sweep now creates the apply job; `[]` still expects none). `cache/dream-apply.json` is
-  written 0600 and cleaned by the forget sweep; the core interpreter lookup also covers Windows and the
-  container venv. Off by default: with the key absent or `enabled: false` nothing changes.
+  written 0600 and holds no entry text (action, number and result only; the text goes to stdout) — the
+  forget sweep still cleans an older report that carried text. The installer, the pre-check and
+  dream-apply.py all read the switch from the same config (`$DREAM_CONFIG` or `$HERMES_HOME/dreaming.json`);
+  the core interpreter lookup also covers Windows and the container venv. Off by default: with the key
+  absent or `enabled: false` nothing changes.
 
 ## 3.17.8 — 2026-12-28
 

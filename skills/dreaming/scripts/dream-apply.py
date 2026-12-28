@@ -7,22 +7,28 @@ malformed `memory` tool calls (no-match old_text, wrong tool names, budget refus
 durable entry in `memory_entries` ({n, target, text}), the model writes the changes into one fenced
 ```dream-ops JSON block at the end of its final answer (each patch/remove names an entry by its
 number `n`; an add carries the new entry), and this script — a plain `no_agent` cron job that runs
-after the night — applies an op only while that numbered entry is still exactly the text the night
-was shown, fits the batch into the char budget, and applies it through the core `memory_tool` batch
-path (one atomic call per store, the same caller path a model's tool call takes, so scanning,
-write-approval and locking stay in effect). Ops that share a `group` label apply together or not at
-all (a merge: patch one entry, remove another). A skipped item does not stay on the night's
-cooldown: its seen/asked keys are cleared so the next night shows it again.
+after the night, every 15 minutes through the night so a slow night is not missed — applies an op
+only while that numbered entry is still exactly the text the night was shown, fits the batch into
+the char budget, and applies it through the core `memory_tool` batch path (one atomic call per
+store, the same caller path a model's tool call takes, so scanning, write-approval and locking stay
+in effect). Adds and patches are written before any remove, so a remove never lands ahead of the
+patch or add it belongs to; ops that share a `group` label apply together or not at all (a merge:
+patch one entry, remove another), and a remove without a group is skipped when any add or patch of
+the block was skipped. A skipped item does not stay on the night's cooldown: the keys the night
+recorded for the items it showed (`seen._pending`) are cleared so the next night shows them again.
 
 Only the NEWEST dream session is looked at, and only once it has finished; a block is applied once —
-the session id and the block's hash are kept in the report file's `ledger`. With
-`ops_apply.enabled` not true the script does nothing (exit 0).
+the session id and the block's hash are kept in the report file's `ledger`, a block whose JSON could
+not be read included (its error is then printed once, not every 15 minutes). With
+`ops_apply.enabled` not true the script does nothing (exit 0). The report file holds no entry text:
+action, number and result only (the text goes to stdout).
 
     python3 dream-apply.py                    apply the newest night's block and report what happened
     python3 dream-apply.py --dry-run          plan and report, change nothing
     python3 dream-apply.py --from-text FILE   take the night's answer from FILE instead of state.db
     python3 dream-apply.py --entries FILE     numbered entries (memory_entries JSON) for --from-text
-    python3 dream-apply.py --config PATH      dreaming config (default $HERMES_HOME/dreaming.json)
+    python3 dream-apply.py --config PATH      dreaming config (default $DREAM_CONFIG or
+                                              $HERMES_HOME/dreaming.json)
 
 Standard library only; the core memory store is imported from $HERMES_HOME/hermes-agent.
 """
@@ -41,7 +47,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Optional
 
-SCRIPT_VERSION = "2.0.0"
+SCRIPT_VERSION = "2.1.0"
 
 MAX_CHANGES = 6          # ops in one night's block
 MAX_ADDS = 3             # new entries in one night's block
@@ -69,9 +75,17 @@ def _hermes_home() -> Path:
 
 # ── config ────────────────────────────────────────────────────────────────────────────────
 
+def config_file(home: Path, config_path: str | None = None) -> Path:
+    """--config, else $DREAM_CONFIG (what dream.py and dream-precheck.py read), else <home>/dreaming.json."""
+    if config_path:
+        return Path(config_path)
+    env = os.environ.get("DREAM_CONFIG")
+    return Path(env) if env else home / "dreaming.json"
+
+
 def load_ops_config(home: Path, config_path: str | None = None) -> dict[str, Any]:
     """Read the `ops_apply` section of dreaming.json (or a --config path). Never raises."""
-    path = Path(config_path) if config_path else home / "dreaming.json"
+    path = config_file(home, config_path)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -84,7 +98,7 @@ def load_ops_config(home: Path, config_path: str | None = None) -> dict[str, Any
 
 def state_path(home: Path, key: str, config_path: str | None = None) -> Path:
     """Path of `state.<key>` from dreaming.json (default cache/dream-<key>.json, relative to home)."""
-    path = Path(config_path) if config_path else home / "dreaming.json"
+    path = config_file(home, config_path)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -193,14 +207,24 @@ def numbered_entries(entries: Any) -> dict[int, dict[str, str]]:
 
 
 def extract_memory_entries(prompt_text: str) -> dict[int, dict[str, str]]:
-    """The numbered entries out of the pre-check payload in the night's prompt (a ``` fenced JSON)."""
-    for m in re.finditer(r"```[^\n]*\r?\n(.*?)\r?\n```", prompt_text or "", re.S):
+    """The numbered entries out of the pre-check payload in the night's prompt.
+
+    The prompt opens with SKILL.md — which carries a `dream-ops` fence of its own and other code
+    blocks — so fences are not a reliable frame: walk every JSON object in the text and take the
+    first one that has a `memory_entries` list.
+    """
+    text = prompt_text or ""
+    decoder = json.JSONDecoder()
+    i = text.find("{")
+    while i != -1:
         try:
-            data = json.loads(m.group(1).strip())
+            data, end = decoder.raw_decode(text, i)
         except ValueError:
+            i = text.find("{", i + 1)
             continue
         if isinstance(data, dict) and isinstance(data.get("memory_entries"), list):
             return numbered_entries(data["memory_entries"])
+        i = text.find("{", end)
     return {}
 
 
@@ -278,6 +302,16 @@ def _already_applied(ledger: list[dict[str, Any]], session: Any, block_hash: str
     return any(r.get("session") == session and r.get("hash") == block_hash for r in ledger)
 
 
+def _remember(report: dict[str, Any], ledger: list[dict[str, Any]], session: Any, block_hash: str,
+              result: str) -> None:
+    """Put the block into the ledger so no later run handles it again (a broken block too: its
+    error is printed once, not every 15 minutes)."""
+    ledger.append({"session": session, "hash": block_hash, "at": int(time.time()), "result": result})
+    kept = ledger[-LEDGER_KEEP:]
+    ledger[:] = kept
+    report["ledger"] = kept
+
+
 # ── entries and planning (pure, unit-testable) ────────────────────────────────────────────
 
 def read_entries(home: Path, target: str) -> list[str]:
@@ -296,8 +330,8 @@ def plan_target(entries: list[str], recs: list[dict[str, Any]], shown: dict[int,
     """Fill `core` / `reason` of each record in `recs` (this target's ops) against a working copy.
 
     A patch/remove op (op["n"]) applies only while the entry is still exactly the text the pre-check
-    numbered for that n — an entry edited, deleted or duplicated since is skipped. Records carry
-    `target` and `text` (the entry as shown) for the group rule and the cooldown release.
+    numbered for that n — an entry edited, deleted or duplicated since is skipped. Reasons carry no
+    entry text (the report file must not hold any); the skipped line printed to stdout does.
     """
     working = list(entries)
     for rec in recs:
@@ -307,7 +341,7 @@ def plan_target(entries: list[str], recs: list[dict[str, Any]], shown: dict[int,
             content = op["content"]
             rec["text"] = content
             if content in working:
-                rec["reason"] = f"add skipped: entry already present ({content[:50]}…)"
+                rec["reason"] = "add skipped: an entry with this text is already present"
                 continue
             working.append(content)
             rec["core"] = {"action": "add", "content": content}
@@ -335,7 +369,7 @@ def plan_target(entries: list[str], recs: list[dict[str, Any]], shown: dict[int,
             working.pop(idx)
             rec["core"] = {"action": "remove", "old_text": old_text}
         elif op["content"] == old_text:
-            rec["reason"] = f"patch skipped: content equals the entry ({old_text[:50]}…)"
+            rec["reason"] = "patch skipped: content equals the entry"
         else:
             working[idx] = op["content"]
             # core has no batch "replace": a patch whose old_text is the whole entry swaps it
@@ -373,8 +407,7 @@ def _fit_budget(entries: list[str], recs: list[dict[str, Any]], char_limit: int)
             if idx is None:
                 break
             rec = planned[idx]
-            label = rec["core"].get("content") or rec["core"].get("old_text") or ""
-            rec["reason"] = f"{action_kind} skipped: store would exceed its {char_limit}-char limit ({label[:50]}…)"
+            rec["reason"] = f"{action_kind} skipped: store would exceed its {char_limit}-char limit"
             rec["core"] = None
 
 
@@ -388,6 +421,19 @@ def drop_failed_groups(recs: list[dict[str, Any]]) -> None:
         if r["core"] is not None and g in failed:
             r["reason"] = (f"{r['op']['action']} skipped: another op of its group {g!r} was skipped "
                            "— a group applies together or not at all")
+            r["core"] = None
+
+
+def drop_ungrouped_removes(recs: list[dict[str, Any]]) -> None:
+    """A small model sometimes forgets the `group` label: when any add or patch of the block was
+    skipped, a remove without a group may be half of a merge whose other half is gone — skip it too."""
+    changes = [r for r in recs if r["op"]["action"] in ("add", "patch")]
+    if not any(r["core"] is None for r in changes):
+        return
+    for r in recs:
+        if r["core"] is not None and r["op"]["action"] == "remove" and not r["op"].get("group"):
+            r["reason"] = ("remove skipped: an add or patch of this block was skipped — a remove "
+                           "without a group is not applied then")
             r["core"] = None
 
 
@@ -429,6 +475,26 @@ def _cooldown_keys(rec: dict[str, Any]) -> set[str]:
     return keys
 
 
+def _pending_keys(home: Path, config_path: str | None = None) -> set[str]:
+    """The keys the last dream pass recorded for the items it showed (`seen._pending`): the exact
+    seen-bucket keys and md `asked` keys — for an add, that is the candidate fact's text, which
+    is what the cooldown is stored under; a reworded new entry cannot reproduce it."""
+    data = _read_json(state_path(home, "seen", config_path))
+    pending = data.get("_pending") if isinstance(data, dict) else None
+    keys: set[str] = set()
+    if not isinstance(pending, dict):
+        return keys
+    shown = pending.get("seen")
+    if isinstance(shown, dict):
+        for v in shown.values():
+            if isinstance(v, list):
+                keys |= {x for x in v if isinstance(x, str)}
+    asked = pending.get("asked")
+    if isinstance(asked, list):
+        keys |= {x for x in asked if isinstance(x, str)}
+    return keys
+
+
 def _strip_keys(node: Any, keys: set[str]) -> int:
     """Remove `keys` from dicts and from string lists, at any depth; how many went."""
     n = 0
@@ -446,12 +512,25 @@ def _strip_keys(node: Any, keys: set[str]) -> int:
     return n
 
 
-def reopen_cooldowns(home: Path, recs: list[dict[str, Any]], config_path: str | None = None) -> int:
+def reopen_cooldowns(home: Path, recs: list[dict[str, Any]], config_path: str | None = None,
+                     release_all: bool = False) -> int:
     """Clear the seen/asked cooldown keys of the items whose op was skipped — the item was not
-    handled, so the next night shows it again. Returns how many keys went."""
+    handled, so the next night shows it again. Returns how many keys went.
+
+    A skipped patch/remove releases the entry's own key (made from the text it named). A skipped add
+    releases the whole night's `_pending` keys: the key is stored under the candidate fact's text,
+    not the reworded new entry's, so the op cannot name it. A block that could not be read at all
+    (`release_all`) releases the whole night too.
+    """
     keys: set[str] = set()
+    if release_all:
+        keys |= _pending_keys(home, config_path)
     for r in recs:
-        if r["core"] is None and r["reason"]:
+        if r["core"] is not None or not r["reason"]:
+            continue
+        if r["op"]["action"] == "add":
+            keys |= _pending_keys(home, config_path)
+        else:
             keys |= _cooldown_keys(r)
     if not keys:
         return 0
@@ -499,8 +578,9 @@ def load_core(home: Path):
     return memory_tool, load_on_disk_store()
 
 
-def _apply_target(memory_tool, store, target: str, recs: list[dict[str, Any]]) -> list[str]:
-    """One atomic core batch call for `target`'s planned records. Returns the applied lines."""
+def _apply_target(memory_tool, store, target: str, recs: list[dict[str, Any]],
+                  display: list[str]) -> list[dict[str, Any]]:
+    """One atomic core batch call for `target`'s planned records. Returns the result records."""
     raw = memory_tool(operations=[r["core"] for r in recs], target=target, store=store)
     try:
         result = json.loads(raw) if isinstance(raw, str) else dict(raw)
@@ -512,21 +592,60 @@ def _apply_target(memory_tool, store, target: str, recs: list[dict[str, Any]]) -
             r["reason"] = f"{r['op']['action']} skipped ({target}): {reason}"
             r["core"] = None
         return []
-    tag = "staged for approval" if result.get("staged") else "applied"
-    lines = []
+    staged = bool(result.get("staged"))
+    tag = "staged for approval" if staged else "applied"
+    out: list[dict[str, Any]] = []
     for r in recs:
         op = r["core"]
-        label = (op.get("content") or op.get("old_text") or "").replace("\n", " ")[:60]
-        lines.append(f"{op['action']} {target} ({tag}): {label}…")
+        label = (r.get("text") or op.get("content") or op.get("old_text") or "").replace("\n", " ")[:60]
+        display.append(f"✓ {op['action']} {target} ({tag}): {label}…")
+        out.append({"action": op["action"], "target": target, "n": r["n"],
+                    "result": "staged" if staged else "applied"})
+    return out
+
+
+# ── report entries (no entry text) and printed lines (text ok) ────────────────────────────
+
+def _result_entry(rec: dict[str, Any], result: str) -> dict[str, Any]:
+    return {"action": rec["op"]["action"], "target": rec["target"], "n": rec["n"], "result": result}
+
+
+def _skipped_entry(rec: dict[str, Any]) -> dict[str, Any]:
+    return {"action": rec["op"]["action"], "target": rec["target"], "n": rec["n"],
+            "result": "skipped", "reason": rec["reason"]}
+
+
+def _snippet(rec: dict[str, Any]) -> str:
+    text = rec.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return ""
+    return "«" + text.replace("\n", " ")[:60] + "…»"
+
+
+def _skipped_lines(recs: list[dict[str, Any]]) -> list[str]:
+    lines = []
+    for r in recs:
+        if r["core"] is not None or not r["reason"]:
+            continue
+        op = r["op"]
+        where = f" {r['target']}" + (f" n={r['n']}" if r.get("n") is not None else "")
+        snip = _snippet(r)
+        lines.append(f"- {op['action']}{where}: {r['reason']}" + (f" — {snip}" if snip else ""))
     return lines
 
 
 # ── main ──────────────────────────────────────────────────────────────────────────────────
 
 def run(home: Path, **kw) -> dict[str, Any]:
-    """Do one apply pass; return the report dict (also written to cache/dream-apply.json, 0600)."""
+    """Do one apply pass; return the report dict (also written to cache/dream-apply.json, 0600).
+
+    The file holds action/number/result/ledger only — never an entry text; `_display` carries the
+    human-readable lines (with text) for stdout and is not written.
+    """
     report = _run_pass(home, **kw)
+    display = report.pop("_display", [])
     _write_report(home, report)
+    report["_display"] = display
     return report
 
 
@@ -535,7 +654,8 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
               char_limits: dict[str, int] | None = None, config_path: str | None = None) -> dict[str, Any]:
     report: dict[str, Any] = {"version": SCRIPT_VERSION, "when": int(time.time()), "ops": 0,
                               "applied": [], "skipped": [], "would_apply": [], "reopened": 0,
-                              "note": "", "already_applied": False}
+                              "note": "", "already_applied": False, "_display": []}
+    display: list[str] = report["_display"]
     ledger = _load_ledger(home)
     report["ledger"] = ledger
     text = from_text
@@ -556,7 +676,13 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
         ops = parse_ops_block(text)
     except ValueError as exc:
         report["ops"] = -1
-        report["skipped"].append(str(exc))
+        report["skipped"].append({"action": None, "target": None, "n": None,
+                                  "result": "skipped", "reason": str(exc)})
+        display.append(f"- {exc}")
+        if session is not None and block_hash and not dry_run:
+            _remember(report, ledger, session, block_hash, "unparsed")
+        if not dry_run:
+            report["reopened"] = reopen_cooldowns(home, [], config_path, release_all=True)
         return report
     report["ops"] = len(ops)
 
@@ -566,7 +692,7 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
     for i, op in enumerate(ops, 1):
         shown_entry = shown.get(op["n"]) if op["action"] != "add" else None
         rec: dict[str, Any] = {
-            "op": op, "core": None, "reason": None,
+            "op": op, "core": None, "reason": None, "n": op["n"],
             "text": op["content"] if op["action"] == "add" else (shown_entry or {}).get("text"),
             "target": (op["target"] if op["action"] == "add"
                        else ((shown_entry or {}).get("target") or op["target"] or "memory")),
@@ -582,7 +708,10 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
             adds += 1
         kept += 1
     if not kept:
-        report["skipped"] = [r["reason"] for r in recs if r["reason"]]
+        report["skipped"] = [_skipped_entry(r) for r in recs if r["reason"]]
+        display.extend(_skipped_lines(recs))
+        if not dry_run:
+            report["reopened"] = reopen_cooldowns(home, recs, config_path)
         return report
 
     by_target: dict[str, list[dict[str, Any]]] = {t: [] for t in TARGETS}
@@ -600,26 +729,36 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
     if any(r["core"] is not None for r in recs) and (memory_tool is None or store is None):
         memory_tool, store = load_core(home)
 
-    applied: list[str] = []
-    for target in TARGETS:
-        planned = [r for r in recs if r["core"] is not None and r["target"] == target]
-        if not planned:
-            continue
-        if dry_run:
-            report["would_apply"].extend(
-                f"{r['core']['action']} {target}: "
-                f"{(r['core'].get('content') or r['core'].get('old_text') or '').replace(chr(10), ' ')[:60]}…"
-                for r in planned)
-            continue
-        applied.extend(_apply_target(memory_tool, store, target, planned))
+    applied: list[dict[str, Any]] = []
+    would: list[dict[str, Any]] = []
+    # Adds and patches first, file by file; only then the removes — a remove must never land before
+    # the patch or add of its group in another file succeeded (the core may refuse that file's batch).
+    for phase in (("add", "patch"), ("remove",)):
+        if phase == ("remove",):
+            drop_failed_groups(recs)
+            drop_ungrouped_removes(recs)
+        for target in TARGETS:
+            planned = [r for r in recs if r["core"] is not None and r["target"] == target
+                       and r["op"]["action"] in phase]
+            if not planned:
+                continue
+            if dry_run:
+                would.extend(_result_entry(r, "would apply") for r in planned)
+                for r in planned:
+                    op = r["core"]
+                    display.append(f"→ {op['action']} {target} (dry run): {_snippet(r)}")
+                continue
+            applied.extend(_apply_target(memory_tool, store, target, planned, display))
 
     report["applied"] = applied
-    report["skipped"] = [r["reason"] for r in recs if r["core"] is None and r["reason"]]
-    if not dry_run:
-        if session is not None and block_hash:
-            ledger.append({"session": session, "hash": block_hash, "at": int(time.time())})
-            report["ledger"] = ledger[-LEDGER_KEEP:]
-        report["reopened"] = reopen_cooldowns(home, recs, config_path)
+    report["would_apply"] = would
+    report["skipped"] = [_skipped_entry(r) for r in recs if r["core"] is None and r["reason"]]
+    display.extend(_skipped_lines(recs))
+    if dry_run:
+        return report
+    if session is not None and block_hash:
+        _remember(report, ledger, session, block_hash, "applied")
+    report["reopened"] = reopen_cooldowns(home, recs, config_path)
     return report
 
 
@@ -655,7 +794,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--from-text", metavar="FILE", help="take the night's answer from FILE, not state.db")
     ap.add_argument("--entries", metavar="FILE",
                     help="numbered entries (memory_entries JSON list) for a --from-text run")
-    ap.add_argument("--config", help="dreaming.json path (default $HERMES_HOME/dreaming.json)")
+    ap.add_argument("--config", help="dreaming.json path (default $DREAM_CONFIG or $HERMES_HOME/dreaming.json)")
     ap.add_argument("--window-hours", type=float, default=WINDOW_HOURS, help="how far back the newest night may be")
     ap.add_argument("--version", action="version", version=SCRIPT_VERSION)
     args = ap.parse_args(argv)
@@ -686,12 +825,8 @@ def main(argv: list[str] | None = None) -> int:
         tag = "dream-apply (dry run)" if args.dry_run else "dream-apply"
         print(f"🧪 {tag}: {len(report['applied'])} applied, {len(report['skipped'])} skipped "
               f"(of {max(report['ops'], 0)} proposed)")
-        for line in report["applied"]:
-            print(f"  ✓ {line}")
-        for line in report.get("would_apply", []):
-            print(f"  → {line}")
-        for line in report["skipped"]:
-            print(f"  - {line}")
+        for line in report.get("_display", []):
+            print(f"  {line}")
         if report.get("reopened"):
             print(f"  ↺ {report['reopened']} cooldown key(s) cleared so the next night shows them again")
         if report["note"] and (report["ops"] == 0 or args.dry_run):
