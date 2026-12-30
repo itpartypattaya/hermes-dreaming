@@ -10,7 +10,7 @@ is the one in `plugin.json`.
   calls that failed — a paraphrase as `old_text`, a missing tool, a budget refusal — and ran 11 nights on a
   local 9B model with tool errors in every one of them. With `"ops_apply": {"enabled": true}` in `dreaming.json`
   the pre-check numbers every durable entry in the JSON it hands the night (`memory_entries`: `{n, target,
-  text}`), the installer appends an APPLY MODE section to the night prompt (no `memory` call; edits reported
+  text}`; an entry that holds a secret or an instruction keeps its number, its text is not shown), the installer appends an APPLY MODE section to the night prompt (no `memory` call; edits reported
   as **proposed**; one fenced `dream-ops` block) and a `no_agent` job `dream-apply.py` (new, default
   `*/15 3-9 * * *` — every 15 minutes through the night, so a slow night that ends after 03:15 is still
   applied) runs it. Each op names an entry by its number (`n`) or adds a new one; an

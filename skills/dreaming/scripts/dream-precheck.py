@@ -23,6 +23,7 @@ facts; dream.py writes it with mode 0600).
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -146,6 +147,7 @@ DEFAULT_TIMEOUT_SEC = 600
 ENTRY_DELIMITER = "\n§\n"
 LEADING_DELIMITER_RE = re.compile("^[\\s\ufeff]*§[ \t]*\r?\n")
 MEMORY_FILES = (("memory", "MEMORY.md"), ("user", "USER.md"))
+HIDDEN = "holds a secret or an instruction and is not shown: do not edit it"
 
 
 def ops_apply_enabled(home=None):
@@ -161,7 +163,13 @@ def ops_apply_enabled(home=None):
 
 
 def numbered_entries(home=None):
-    """[{n, target, text}] — every durable memory entry, MEMORY.md then USER.md, split as the core does."""
+    """[{n, target, text}] — every durable memory entry, MEMORY.md then USER.md, split as the core does.
+    This list goes into the job's prompt, and from there into state.db and the cron log: an entry that
+    dream.py's own filter holds back keeps its number but not its text, so no op can touch it."""
+    spec = importlib.util.spec_from_file_location("_dream_for_precheck", str(DREAM))
+    dream = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = dream
+    spec.loader.exec_module(dream)
     base = Path(home or HOME)
     out = []
     for target, name in MEMORY_FILES:
@@ -173,7 +181,8 @@ def numbered_entries(home=None):
         for entry in raw.split(ENTRY_DELIMITER):
             entry = entry.strip()
             if entry:
-                out.append({"n": len(out) + 1, "target": target, "text": entry})
+                out.append({"n": len(out) + 1, "target": target,
+                            **({"hidden": HIDDEN} if dream.classify_unsafe(entry) else {"text": entry})})
     return out
 
 
@@ -349,6 +358,11 @@ def main():
 
     try:
         compact = compact_payload(data, actionable, max_content, full_pct)
+        if compact is not None and ops_apply_enabled(HOME):
+            # Apply mode: hand the night the numbered entries so its ops can name one by number.
+            entries = numbered_entries(HOME)
+            if entries:
+                compact["memory_entries"] = entries
     except Exception as exc:  # noqa: BLE001 — a broken payload is a reason, not a traceback
         print(f"[dream-precheck] payload: {exc!r}", file=sys.stderr)
         print(json.dumps({"dream_error": f"payload {type(exc).__name__}: {exc}"[:300]},
@@ -357,11 +371,6 @@ def main():
     if compact is None:
         print(json.dumps({"wakeAgent": False}, ensure_ascii=False))
     else:
-        if ops_apply_enabled(HOME):
-            # Apply mode: hand the night the numbered entries so its ops can name one by number.
-            entries = numbered_entries(HOME)
-            if entries:
-                compact["memory_entries"] = entries
         print(json.dumps(compact, ensure_ascii=False, separators=(",", ":")))
     return 0
 

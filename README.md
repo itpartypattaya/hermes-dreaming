@@ -683,7 +683,8 @@ appends `OPS_APPLY_SUFFIX` to the nightly job's prompt and adds a `no_agent` job
 (`--apply-schedule`, default `*/15 3-9 * * *` — every 15 minutes through the night, so a slow night that
 ends after 03:15 is still applied; the ledger makes the repeated runs safe). In apply mode the pre-check numbers every
 durable entry in the JSON it hands the night (`memory_entries`: `{n, target, text}`), and the night makes
-no `memory` call: it reports its edits as **proposed** and ends its answer with one fenced block:
+no `memory` call. An entry that holds a secret or an instruction keeps its number, but its text is not shown and
+it cannot be edited. The night reports its edits as **proposed** and ends its answer with one fenced block:
 
     ```dream-ops
     {"ops": [{"action": "add", "target": "user", "content": "<new entry>"},

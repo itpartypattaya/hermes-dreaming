@@ -363,7 +363,7 @@ def plan_target(entries: list[str], recs: list[dict[str, Any]], shown: dict[int,
             continue
         entry = shown.get(op["n"])
         if entry is None:
-            rec["reason"] = f"{action} skipped: entry {op['n']} is not in the memory_entries the night was shown"
+            rec["reason"] = f"{action} skipped: entry {op['n']} is not in the memory_entries the night was shown, or its text was hidden"
             continue
         rec["text"], rec["target"] = entry["text"], entry["target"]
         if op["target"] and op["target"] != entry["target"]:
