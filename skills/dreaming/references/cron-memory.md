@@ -27,7 +27,7 @@ other agent (`skip_memory=False` in `cron/scheduler.py`). So, out of the box:
   ✓ core gives cron jobs memory natively (Hermes >= 0.21) — the extraction job can use fact_store
 ```
 
-This skill never modifies Hermes itself. Both jobs run with `enabled_toolsets: ["memory"]` only — no
+This skill never modifies Hermes itself. Both jobs run with `enabled_toolsets: ["memory"]` only (the night of apply mode with `[]`, no tools at all) — no
 terminal, no web — and everything they are handed is framed as data, not instructions.
 
 ## Older cores

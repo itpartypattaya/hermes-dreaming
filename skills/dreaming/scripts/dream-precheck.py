@@ -147,6 +147,8 @@ DEFAULT_TIMEOUT_SEC = 600
 ENTRY_DELIMITER = "\n§\n"
 LEADING_DELIMITER_RE = re.compile("^[\\s\ufeff]*§[ \t]*\r?\n")
 MEMORY_FILES = (("memory", "MEMORY.md"), ("user", "USER.md"))
+# What the night's tools were for: dream-apply.py casts the votes, nobody gives keywords in this mode.
+LEFT_OUT = ("trust_feedback", "confirm", "keywords_needed")
 HIDDEN = "holds a secret or an instruction and is not shown: do not edit it"
 
 
@@ -184,6 +186,14 @@ def numbered_entries(home=None):
                 out.append({"n": len(out) + 1, "target": target,
                             **({"hidden": HIDDEN} if dream.classify_unsafe(entry) else {"text": entry})})
     return out
+
+
+def without_tool_talk(node):
+    """The payload without its hints on how to call the memory tool: a night without tools gets none."""
+    if isinstance(node, dict):
+        return {k: without_tool_talk(v) for k, v in node.items()
+                if k != "old_text" and not (k == "note" and "old_text" in str(v))}
+    return [without_tool_talk(x) for x in node] if isinstance(node, list) else node
 
 
 def _precheck_config():
@@ -360,9 +370,8 @@ def main():
         compact = compact_payload(data, actionable, max_content, full_pct)
         if compact is not None and ops_apply_enabled(HOME):
             # Apply mode: hand the night the numbered entries so its ops can name one by number.
-            entries = numbered_entries(HOME)
-            if entries:
-                compact["memory_entries"] = entries
+            compact = without_tool_talk({k: v for k, v in compact.items() if k not in LEFT_OUT})
+            compact["memory_entries"] = numbered_entries(HOME)
     except Exception as exc:  # noqa: BLE001 — a broken payload is a reason, not a traceback
         print(f"[dream-precheck] payload: {exc!r}", file=sys.stderr)
         print(json.dumps({"dream_error": f"payload {type(exc).__name__}: {exc}"[:300]},

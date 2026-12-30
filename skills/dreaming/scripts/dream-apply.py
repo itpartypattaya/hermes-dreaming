@@ -3,8 +3,8 @@
 
 Why this exists: on a small local model the nightly dream spends most of its budget on failed or
 malformed `memory` tool calls (no-match old_text, wrong tool names, budget refusals). With
-`ops_apply` enabled the night prompt ends with an APPLY MODE section: the pre-check numbers every
-durable entry in `memory_entries` ({n, target, text}), the model writes the changes into one fenced
+`ops_apply` enabled the night runs without tools, on a short prompt of its own: the pre-check numbers
+every durable entry in `memory_entries` ({n, target, text}), the model writes the changes into one fenced
 ```dream-ops JSON block at the end of its final answer (each patch/remove names an entry by its
 number `n`; an add carries the new entry), and this script — a plain `no_agent` cron job that runs
 after the night, every 15 minutes through the night so a slow night is not missed — applies an op
@@ -24,6 +24,11 @@ the session id and the block's hash are kept in the report file's `ledger`, a bl
 not be read included (its error is then printed once, not every 15 minutes). With
 `ops_apply.enabled` not true the script does nothing (exit 0). The report file holds no entry text:
 action, number and result only (the text goes to stdout).
+
+Two more things the night cannot do without tools. Its votes on facts (`trust_feedback`, `confirm` of
+cache/dream.json, each with its ready call) are cast here, once a night, through the memory provider the
+way a model's fact_feedback goes. And a night that ended without an answer, a reasoning model out of
+output tokens for one, is said, once.
 
     python3 dream-apply.py                    apply the newest night's block and report what happened
     python3 dream-apply.py --dry-run          plan and report, change nothing
@@ -50,7 +55,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any, Optional
 
-SCRIPT_VERSION = "2.1.0"
+SCRIPT_VERSION = "2.2.0"
 
 MAX_CHANGES = 6          # ops in one night's block
 MAX_ADDS = 3             # new entries in one night's block
@@ -67,6 +72,16 @@ STATE_FILES = {"seen": "cache/dream-seen.json", "asked": "cache/dream-asked.json
 EDIT_BUCKETS = ("new_facts", "promotions", "conflicts")
 # Items the night dealt with itself: a vote or keywords (fact_feedback, fact_store), a question in its report.
 # Never given back here: shown again, the same fact would get a second vote.
+# What Hermes itself writes into an assistant row (dream.py's HARNESS_INSERTS): dream.py counts a night with nothing
+# else as unanswered and shows its items again, so it is no answer here either.
+HARNESS_INSERTS = (
+    "[Your active task list was preserved across context compression]",
+    "Your request was not processed. Send it again if you still want me to carry it out.",
+    "This turn did not complete. Some actions may already have run; verify their effects",
+    "Operation interrupted: waiting for model response (",
+    "Operation interrupted.",
+)
+VOTE_BUCKETS = ("trust_feedback", "confirm")     # of cache/dream.json: items with a ready fact_feedback call
 KEPT_BUCKETS = ("trust_feedback", "confirm", "confirm_ask", "keywords_needed", "fact_decays")
 
 
@@ -212,12 +227,11 @@ def numbered_entries(entries: Any) -> dict[int, dict[str, str]]:
     return out
 
 
-def extract_memory_entries(prompt_text: str) -> dict[int, dict[str, str]]:
-    """The numbered entries out of the pre-check payload in the night's prompt.
+def night_payload(prompt_text: str) -> dict[str, Any]:
+    """The pre-check payload in the night's prompt, {} without one.
 
-    The prompt opens with SKILL.md — which carries a `dream-ops` fence of its own and other code
-    blocks — so fences are not a reliable frame: walk every JSON object in the text and take the
-    first one that has a `memory_entries` list.
+    A skill the person attached comes first, with code blocks of its own, so fences are not a reliable
+    frame: walk every JSON object in the text and take the first one that has a `memory_entries` list.
     """
     text = prompt_text or ""
     decoder = json.JSONDecoder()
@@ -229,20 +243,26 @@ def extract_memory_entries(prompt_text: str) -> dict[int, dict[str, str]]:
             i = text.find("{", i + 1)
             continue
         if isinstance(data, dict) and isinstance(data.get("memory_entries"), list):
-            return numbered_entries(data["memory_entries"])
+            return data
         i = text.find("{", end)
     return {}
+
+
+def extract_memory_entries(prompt_text: str) -> dict[int, dict[str, str]]:
+    """The numbered entries of the night's payload."""
+    return numbered_entries(night_payload(prompt_text).get("memory_entries"))
 
 
 # ── finding the night's answer ────────────────────────────────────────────────────────────
 
 def find_night(state_db: Path, window_hours: float = WINDOW_HOURS) -> tuple[Optional[dict[str, Any]], str]:
-    """(night, note): the NEWEST dream session, once it has finished and has begun a dream-ops block.
+    """(night, note): the NEWEST dream session, once it has finished.
 
-    night = {"session", "text" (the FINAL answer), "entries", "hash"}. A block of an earlier message is not
-    applied: the night may have dropped it since. Such a night, or one cut off inside the block, is still
-    returned — its text does not parse, so it is said once and its items come back.
-    A session still running (no `ended_at`), older than `window_hours`, or without a block gives
+    night = {"session", "text" (the FINAL answer, "" without one), "payload", "hash", "block", "cut_off"}.
+    "block": a dream-ops block was begun in some message. One of an earlier message is not applied: the night
+    may have dropped it since. Such a night, or one cut off inside the block, does not parse, so it is said
+    once and its items come back. "cut_off": the answer ended at the output limit.
+    A session still running (no `ended_at`), older than `window_hours` or without numbered entries gives
     (None, note): the earlier nights are never looked at.
     """
     if not state_db.is_file():
@@ -270,21 +290,24 @@ def find_night(state_db: Path, window_hours: float = WINDOW_HOURS) -> tuple[Opti
         prompt = conn.execute(
             "select content from messages where session_id = ? and role = 'user' and content like ? "
             "order by id limit 1", (session_id, f"%{NIGHT_PROMPT_MARKER}%")).fetchone()
-        entries = extract_memory_entries(prompt[0] if prompt else "")
+        payload = night_payload(prompt[0] if prompt else "")
+        if not payload:         # the mode was off then, or the pass failed: the night has no edits to hand over
+            return None, f"newest dream session ({str(session_id)[:18]}) was not one of apply mode"
         # An answer as dream.py's `_agent_answers` counts one: not the text before a tool call, not a failed turn.
         columns = {r[1] for r in conn.execute("pragma table_info(messages)")}
         final = " and ".join(["trim(coalesce(content, '')) != ''"]
                              + (["coalesce(tool_calls, '') = ''"] if "tool_calls" in columns else [])
                              + (["coalesce(display_kind, '') != 'failed_turn'"] if "display_kind" in columns else []))
         rows = conn.execute(
-            f"select content, {final} from messages where session_id = ? and role = 'assistant' order by id desc",
-            (session_id,)).fetchall()
-        if not any("```dream-ops" in (content or "").lower() for content, _ in rows):
-            return None, f"newest dream session ({str(session_id)[:18]}) has no dream-ops block"
-        text = next((content for content, is_final in rows if is_final), "")
-        return ({"session": session_id, "text": text, "entries": entries,
-                 "hash": hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]},
-                f"session {str(session_id)[:18]}")
+            f"select content, {final}, {'finish_reason' if 'finish_reason' in columns else 'null'} from messages "
+            "where session_id = ? and role = 'assistant' order by id desc", (session_id,)).fetchall()
+        text, finish = next(((content, finish) for content, is_final, finish in rows
+                             if is_final and not any(x in content for x in HARNESS_INSERTS)), ("", None))
+        block = any("```dream-ops" in (content or "").lower() for content, _, _ in rows)
+        return ({"session": session_id, "text": text, "payload": payload, "block": block,
+                 "cut_off": finish == "length", "hash": hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]},
+                f"session {str(session_id)[:18]}" if block else
+                f"newest dream session ({str(session_id)[:18]}) has no dream-ops block")
     except sqlite3.Error as exc:
         return None, f"cannot read state.db: {exc}"
     finally:
@@ -702,6 +725,87 @@ def _apply_target(memory_tool, store, target: str, recs: list[dict[str, Any]],
     return out
 
 
+# ── the night's votes on facts ────────────────────────────────────────────────────────────
+
+def night_votes(home: Path, night: dict[str, Any]) -> list[dict[str, Any]]:
+    """The fact_feedback calls dream.py prepared for this night. None for a night that did not answer (the next
+    one is offered them again), when another pass has written cache/dream.json since, of a section the night was
+    shown itself (its model had the tool then), and for a call without `expect`: it would count for whatever the
+    fact says by now."""
+    data, payload = _read_json(home / "cache" / "dream.json"), night["payload"]
+    if (not night["text"] or not payload.get("generated_at") or not isinstance(data, dict)
+            or data.get("generated_at") != payload["generated_at"]):
+        return []
+    return [item["call"] for bucket in VOTE_BUCKETS if bucket not in payload
+            for item in data.get(bucket) or [] if (item.get("call") or {}).get("expect")]
+
+
+def load_fact_store(home: Path, session: str):
+    """The holographic provider, opened as the core opens it for a cron session; None when it is not the memory
+    provider in use (the night had no fact_feedback then either)."""
+    load_core(home)
+    from hermes_cli.config import load_config  # type: ignore
+    from plugins.memory import load_memory_provider  # type: ignore
+
+    if (load_config().get("memory") or {}).get("provider") != "holographic":
+        return None
+    provider = load_memory_provider("holographic", register_skills=False)
+    if provider is not None:
+        provider.initialize(session, hermes_home=str(home), platform="cron", agent_context="cron")
+    return provider
+
+
+def cast_votes(home: Path, night: dict[str, Any], ledger: list[dict[str, Any]], dry_run: bool) -> dict[str, Any]:
+    """Cast the night's votes, once per pass: the ledger has them before the first one, so a run cut off half way
+    repeats none. A store that does not open is said once and tried again by the next runs.
+    Returns {action: how many, "refused": how many}, {} when there is nothing to say."""
+    calls, at = night_votes(home, night), night["payload"].get("generated_at")
+    before = _handled_before(ledger, at, "votes")
+    if before and before.get("result") == "started" and not dry_run:
+        before["result"] = "cut off"
+        _save_ledger(home, ledger)
+        return {"error": "the last run was cut off while it was casting them; they are not repeated"}
+    if before or not calls or dry_run:
+        return {"planned": len(calls)} if calls and not before else {}
+    votes: dict[str, Any] = {}
+    try:        # before the ledger: load_core may start this script anew
+        store = load_fact_store(home, night["session"])
+    except Exception as exc:  # noqa: BLE001 — the votes are housekeeping: a store that fails must not stop the edits
+        if _handled_before(ledger, at, "votes: no store"):
+            return {}
+        _remember(ledger, at, "votes: no store", "failed")
+        _save_ledger(home, ledger)
+        return {"error": f"the fact store did not open ({type(exc).__name__})"}      # its message may quote a fact
+    if store is None:
+        return {}
+    row = _remember(ledger, at, "votes", "started")
+    try:
+        if not _save_ledger(home, ledger):
+            return {"error": "the ledger (cache/dream-apply.json) cannot be written"}
+        for call in calls:
+            answer = json.loads(store.handle_tool_call(call["tool"], {k: v for k, v in call.items() if k != "tool"}))
+            # Changed since the pass, read-only for cron jobs, or a provider without this vote: as the night's
+            # model was told, such an item is left for another night.
+            name = "refused" if answer.get("error") else call["action"]
+            votes[name] = votes.get(name, 0) + 1
+        row["result"] = "cast"
+    except Exception as exc:  # noqa: BLE001 — as above
+        votes["error"] = f"the fact store failed ({type(exc).__name__})"
+        row["result"] = "failed"
+    finally:
+        store.shutdown()
+    _save_ledger(home, ledger)
+    return votes
+
+
+def _votes_line(votes: dict[str, Any]) -> str:
+    parts = [f"{votes[key]} {what}" for key, what in (
+        ("planned", "vote(s) waiting, not cast in a dry run"),
+        ("unhelpful", "rejected as wrong, now trusted less"), ("confirmed", "said again, confirmed"),
+        ("refused", "not counted: changed since, or the fact store does not take the vote")) if votes.get(key)]
+    return "; ".join(parts + ([f"votes on facts: {votes['error']}"] if votes.get("error") else []))
+
+
 # ── report entries (no entry text) and printed lines (text ok) ────────────────────────────
 
 def _result_entry(rec: dict[str, Any], result: str) -> dict[str, Any]:
@@ -765,6 +869,12 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
         report["note"] = note
         if night is None:
             return report
+        votes = cast_votes(home, night, ledger, dry_run)
+        if votes:
+            report["votes"] = votes
+        unanswered = not night["text"] or (night["cut_off"] and not night["block"])
+        if not night["block"] and not unanswered:
+            return report
         before = _handled_before(ledger, night["session"], night["hash"])
         if before and before.get("result") == "started":
             if not dry_run:
@@ -777,7 +887,16 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
             report["note"] = f"{note}: this block was applied already"
             report["already_applied"] = True
             return report
-        text, shown, session, block_hash = night["text"], night["entries"], night["session"], night["hash"]
+        text, session, block_hash = night["text"], night["session"], night["hash"]
+        shown = numbered_entries(night["payload"].get("memory_entries"))
+        if unanswered and not night["block"]:
+            _nothing_applied(report, display, "the night ended without a finished answer: no memory edits. A "
+                                              "reasoning model may have used up its output limit before the answer: "
+                                              "README, «Apply mode»")
+            if not dry_run:
+                _remember(ledger, session, block_hash, "no answer")
+                report["reopened"] = reopen_cooldowns(home, [], config_path, release_all=True)
+            return report
     try:
         ops = parse_ops_block(text)
     except ValueError as exc:
@@ -897,6 +1016,11 @@ def _write_report(home: Path, report: dict[str, Any]) -> bool:
     return True
 
 
+def _save_ledger(home: Path, ledger: list[dict[str, Any]]) -> bool:
+    """The ledger alone: the rest of the last report stays as it is."""
+    return _write_report(home, {**_load_report(home), "ledger": ledger})
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true", help="plan and report; change nothing")
@@ -930,14 +1054,17 @@ def main(argv: list[str] | None = None) -> int:
             return 1
     report = run(home, from_text=from_text, entries=entries, dry_run=args.dry_run,
                  window_hours=window, config_path=args.config)
+    if report.get("votes"):
+        print(f"🧪 dream-apply: facts — {_votes_line(report['votes'])}")
     if report.get("already_applied"):
         return 0
     if report["ops"] == -1 or report["ops"] > 0 or args.dry_run:
         tag = "dream-apply (dry run)" if args.dry_run else "dream-apply"
         staged = sum(r["result"] == "staged" for r in report["applied"])
-        print(f"🧪 {tag}: {len(report['applied']) - staged} applied, "
+        print(f"🧪 {tag}: nothing applied" if report["ops"] == -1 else
+              f"🧪 {tag}: {len(report['applied']) - staged} applied, "
               + (f"{staged} waiting for approval, " if staged else "") + f"{len(report['skipped'])} skipped "
-              f"(of {max(report['ops'], 0)} proposed)")
+              f"(of {report['ops']} proposed)")
         for line in report.get("_display", []):
             print(f"  {line}")
         if report.get("reopened"):

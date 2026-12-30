@@ -10,8 +10,8 @@ is the one in `plugin.json`.
   calls that failed — a paraphrase as `old_text`, a missing tool, a budget refusal — and ran 11 nights on a
   local 9B model with tool errors in every one of them. With `"ops_apply": {"enabled": true}` in `dreaming.json`
   the pre-check numbers every durable entry in the JSON it hands the night (`memory_entries`: `{n, target,
-  text}`; an entry that holds a secret or an instruction keeps its number, its text is not shown), the installer appends an APPLY MODE section to the night prompt (no `memory` call; edits reported
-  as **proposed**; one fenced `dream-ops` block) and a `no_agent` job `dream-apply.py` (new, default
+  text}`; an entry that holds a secret or an instruction keeps its number, its text is not shown), the installer gives the nightly job a short prompt of its own (`APPLY_PROMPT`; edits reported
+  as **proposed**; one fenced `dream-ops` block), no tools and no skill, and a `no_agent` job `dream-apply.py` (new, default
   `*/15 3-9 * * *` — every 15 minutes through the night, so a slow night that ends after 03:15 is still
   applied) runs it. Each op names an entry by its number (`n`) or adds a new one; an
   op applies only while that entry is still exactly the text the night was shown — text anchors and their
@@ -30,7 +30,11 @@ is the one in `plugin.json`.
   written 0600 and holds no entry text (action, number and result only; the text goes to stdout) — the
   forget sweep still cleans an older report that carried text. The installer, the pre-check and
   dream-apply.py all read the switch from the same config (`$DREAM_CONFIG` or `$HERMES_HOME/dreaming.json`);
-  the core interpreter lookup also covers Windows and the container venv. Off by default: with the key
+  the core interpreter lookup also covers Windows and the container venv. The night's votes on facts
+  (`trust_feedback`, `confirm`) are cast by dream-apply.py through the memory provider, once a night; keywords and
+  `fact_store change` need the usual mode. A night that ended without a finished answer, a reasoning model out of
+  output tokens for one, is printed once and its items come back. Switching the mode off gives the nightly job its prompt,
+  tools and skill back; a night job with a prompt or tools of one's own is not switched on, and is named. Off by default: with the key
   absent or `enabled: false` nothing changes.
 
 ## 3.17.8 — 2026-12-28

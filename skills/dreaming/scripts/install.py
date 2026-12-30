@@ -417,8 +417,11 @@ def check_jobs(home, check_only, r):
                 r.bad(f"{label}: outdated stock prompt — run install_cron.py to synchronize")
             elif status == "custom":
                 r.warn(f"{label}: custom/unknown prompt — preserved; review and migrate manually")
+            if ic.tools_problem(job):
+                r.warn(ic.tools_problem(job))
             if bound:
-                r.ok(f"{label} loads {expected}" + ("; prompt current" if status == "current" else ""))
+                loads = f"loads {expected}" if expected in ic.job_skills(job) else "runs without a skill (apply mode)"
+                r.ok(f"{label} {loads}" + ("; prompt current" if status == "current" else ""))
             else:
                 r.bad(f"{label} has a stale skill binding; this install provides {expected} — run install_cron.py --rebind")
 

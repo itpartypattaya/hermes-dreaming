@@ -1,5 +1,6 @@
 """ops_apply: the nightly dream hands its memory edits to dream-apply.py (no tool calls)."""
 import contextlib
+import copy
 import importlib.util
 import io
 import json
@@ -16,6 +17,7 @@ from unittest import mock
 
 import home_guard  # noqa: F401  (throwaway HERMES_HOME before any script is loaded)
 import test_install as support
+from test_cron_prompt_sync import StoredJobs
 
 ic = support.install_cron
 ROOT = support.ROOT
@@ -121,7 +123,7 @@ class OpsApplyInstallTests(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn(ic.APPLY_SCRIPT, [c["script"] for c in fake.created])
 
-    def test_apply_mode_creates_the_apply_job_and_suffixes_the_night_prompt(self):
+    def test_apply_mode_creates_the_apply_job_and_a_night_without_tools(self):
         self.ready()
         self.config(enabled=True)
         fake = support.FakeJobs([])
@@ -134,7 +136,9 @@ class OpsApplyInstallTests(unittest.TestCase):
         # Every 15 minutes through the night: a slow night that ends at 03:40 must still be applied.
         self.assertEqual(apply_job["schedule"], APPLY_SCHEDULE)
         self.assertEqual(apply_job["schedule"], ic.DEFAULTS["apply_schedule"])
-        self.assertTrue(by_script[ic.DREAM_SCRIPT]["prompt"].endswith(ic.OPS_APPLY_SUFFIX))
+        night = by_script[ic.DREAM_SCRIPT]
+        self.assertEqual((night["prompt"], night["enabled_toolsets"], night["skills"]), (ic.APPLY_PROMPT, [], []))
+        self.assertEqual(by_script[ic.EXTRACT_SCRIPT]["enabled_toolsets"], ["memory"])
         self.assertEqual(by_script[ic.EXTRACT_SCRIPT]["prompt"], ic.EXTRACT_PROMPT)
 
     def test_apply_mode_off_leaves_the_night_prompt_plain(self):
@@ -159,7 +163,7 @@ class OpsApplyInstallTests(unittest.TestCase):
         self.assertNotIn(ic.APPLY_SCRIPT, [c["script"] for c in fake.created])
 
     def test_prompt_status_switches_between_the_two_stock_prompts(self):
-        plain, ops = ic.DREAM_PROMPT, ic.DREAM_PROMPT + ic.OPS_APPLY_SUFFIX
+        plain, ops = ic.DREAM_PROMPT, ic.APPLY_PROMPT
         def job(p):
             return {"script": ic.DREAM_SCRIPT, "prompt": p}
         self.config(enabled=False)
@@ -180,7 +184,99 @@ class OpsApplyInstallTests(unittest.TestCase):
         rc, out = self._run_main(fake, "--extract-schedule", "")
         self.assertEqual(rc, 0, out)
         updated = {jid: u for jid, u in fake.updated}
-        self.assertEqual(updated["n1"]["prompt"], ic.DREAM_PROMPT + ic.OPS_APPLY_SUFFIX)
+        self.assertEqual(updated["n1"]["prompt"], ic.APPLY_PROMPT)
+
+    def test_the_prompt_of_apply_mode_is_one_a_night_without_tools_can_follow(self):
+        self.assertIn(da.NIGHT_PROMPT_MARKER, ic.APPLY_PROMPT)      # dream-apply.py finds the night by it
+        self.assertEqual(ic.APPLY_PROMPT, ic.APPLY_PROMPT.strip())  # Hermes stores it stripped: else it reads as edited
+        for tool_talk in ("old_text", "memory tool", "operations[]", "fact_store", "fact_feedback"):
+            self.assertNotIn(tool_talk, ic.APPLY_PROMPT)
+        ops = da.parse_ops_block(ic.APPLY_PROMPT)                   # the example is a block the script takes
+        self.assertEqual([o["action"] for o in ops], ["patch", "remove", "add"])
+
+    def stored(self, **kw):
+        """A night job as Hermes holds it, with what a person set by hand."""
+        return StoredJobs([{**dict(
+            id="n1", script=ic.DREAM_SCRIPT, prompt=ic.DREAM_PROMPT, enabled=True, state="scheduled",
+            skill=PLUGIN_SKILL, skills=[PLUGIN_SKILL, "house-rules"], enabled_toolsets=["memory"], model="local-model",
+            provider="local", deliver="origin", name="My night", schedule={"kind": "cron", "expr": "13 4 * * *"}), **kw}])
+
+    def switch(self, jobs, enabled):
+        self.config(enabled=enabled)
+        rc, out = self._run_main(jobs, "--extract-schedule", "", "--sweep-schedule", "", "--apply-schedule", "")
+        shutil.rmtree(self.home / "plugins")            # _run_main installs it anew
+        self.assertEqual(rc, 0, out)
+        return out
+
+    def test_the_switch_takes_tools_and_skill_from_the_night_and_gives_them_back(self):
+        self.ready()
+        jobs = self.stored()
+        before = copy.deepcopy(jobs.listed[0])
+        self.switch(jobs, True)
+        night = jobs.listed[0]
+        self.assertEqual(night, {**before, "prompt": ic.APPLY_PROMPT, "enabled_toolsets": [], "skill": "house-rules",
+                                 "skills": ["house-rules"]})
+        self.switch(jobs, True)
+        self.assertEqual(len(jobs.updated), 1)          # a second run has nothing to do
+        self.switch(jobs, False)
+        self.assertEqual(night, before)
+        self.switch(jobs, False)
+        self.assertEqual(len(jobs.updated), 2)
+
+    def test_the_switch_leaves_what_the_person_wrote_alone(self):
+        self.ready()
+        for name, changed, says in (
+                ("own prompt", {"prompt": "My own night"}, "custom/unknown prompt"),
+                ("own apply prompt", {"prompt": ic.APPLY_PROMPT + " Answer in Dutch.", "enabled_toolsets": [],
+                                      "skill": None, "skills": []}, "custom/unknown prompt"),
+                ("own tools, usual night", {"enabled_toolsets": ["memory", "web"]}, "still has tools"),
+                ("own tools, given after the switch", {"prompt": ic.APPLY_PROMPT, "enabled_toolsets": ["memory", "web"],
+                                                       "skill": None, "skills": []}, "still has tools")):
+            with self.subTest(name):
+                jobs = self.stored(**changed)
+                before = copy.deepcopy(jobs.listed[0])
+                out = self.switch(jobs, True)
+                self.assertEqual(jobs.listed[0], before)
+                self.assertIn(says, out)
+
+    def test_own_tools_stay_when_the_switch_goes_off(self):
+        self.ready()
+        jobs = self.stored(prompt=ic.APPLY_PROMPT, enabled_toolsets=["memory", "web"], skill=None, skills=[])
+        self.switch(jobs, False)
+        night = jobs.listed[0]
+        self.assertEqual((night["prompt"], night["enabled_toolsets"], night["skills"]),
+                         (ic.DREAM_PROMPT, ["memory", "web"], [PLUGIN_SKILL]))
+
+    def test_a_usual_night_that_lost_its_tools_gets_them_back(self):
+        self.ready()
+        jobs = self.stored(enabled_toolsets=[], skill=None, skills=[])
+        self.switch(jobs, False)
+        self.assertEqual((jobs.listed[0]["enabled_toolsets"], jobs.listed[0]["skills"]), (["memory"], [PLUGIN_SKILL]))
+
+    def test_a_night_of_the_first_versions_of_this_mode_gets_the_new_prompt(self):
+        # They added a section to the usual prompt; a trial install holds that text.
+        history = json.loads((ROOT / "scripts" / "cron-prompt-history.json").read_text(encoding="utf-8"))
+        for digest in ("1d6b2820982ae16c54d4fac2c5eeaa511eeffc697f06135749190d4f9395afa1",
+                       "028a10a47d7553c1451affad84275eab8759790f7baac02cf4df62fac2b0337e"):
+            self.assertIn(digest, history["DREAM_PROMPT"])
+
+    def test_the_install_check_accepts_a_night_without_the_skill(self):
+        self.ready()
+        own = self._install_plugin()
+        self.config(enabled=True)
+        install = support.install
+        (self.home / "cron").mkdir()
+        for tools, problem in (([], False), (["memory"], True)):
+            with self.subTest(tools=tools):
+                night = {**self.stored().listed[0], "prompt": ic.APPLY_PROMPT, "enabled_toolsets": tools,
+                         "skill": None, "skills": [], "no_agent": False}
+                (self.home / "cron" / "jobs.json").write_text(json.dumps({"jobs": [night]}), encoding="utf-8")
+                report, out = install.Report(), io.StringIO()
+                with support.fake_registry({PLUGIN_SKILL: own}), contextlib.redirect_stdout(out):
+                    install.check_jobs(self.home, True, report)
+                self.assertNotIn("stale skill binding", out.getvalue())
+                self.assertIn("runs without a skill", out.getvalue())
+                self.assertEqual("still has tools" in out.getvalue(), problem)
 
     def test_dream_config_env_is_the_one_config_all_three_read(self):
         cfg = self.home / "elsewhere.json"
@@ -189,7 +285,7 @@ class OpsApplyInstallTests(unittest.TestCase):
         os.environ["DREAM_CONFIG"] = str(cfg)
         try:
             self.assertTrue(ic.ops_apply_enabled(self.home))
-            self.assertTrue(ic.expected_night_prompt(self.home).endswith(ic.OPS_APPLY_SUFFIX))
+            self.assertEqual(ic.expected_night_prompt(self.home), ic.APPLY_PROMPT)
             self.assertTrue(da.load_ops_config(self.home).get("enabled"))
             self.assertEqual(da.state_path(self.home, "seen").name, "dream-seen.json")
         finally:
@@ -838,6 +934,210 @@ class DreamApplyRunTests(unittest.TestCase):
         self.assertEqual(self.on_cooldown(), self.VOTED)
 
 
+PASS_AT = "2026-12-31T03:00:00+00:00"
+
+
+class FactStore:
+    """The provider as dream-apply.py uses it: fact_feedback, and what holographic answers."""
+
+    def __init__(self, changed=(), dies_at=None):
+        self.calls, self.changed, self.dies_at = [], set(changed), dies_at
+
+    def handle_tool_call(self, name, args):
+        if len(self.calls) == self.dies_at:
+            raise KeyboardInterrupt
+        self.calls.append((name, args))
+        if args["fact_id"] in self.changed:
+            return json.dumps({"error": "Not rated: a fact changed since", "changed_since": {}})
+        return json.dumps({"fact_id": args["fact_id"], "old_trust": 0.5, "new_trust": 0.4})
+
+    def shutdown(self):
+        self.calls.append("shutdown")
+
+
+def _call(action, fact_id, version):
+    return {"tool": "fact_feedback", "action": action, "fact_id": fact_id, "expect": {str(fact_id): version}}
+
+
+class NightWithoutToolsTests(unittest.TestCase):
+    """What the model's tools did in the night: the script does it, or says that nobody did."""
+
+    REJECTED, AGAIN = _call("unhelpful", 7, 70), _call("confirmed", 8, 80)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name)
+        (self.home / "memories").mkdir()
+        (self.home / "cache").mkdir()
+        (self.home / "memories" / "MEMORY.md").write_text("alpha", encoding="utf-8")
+        self.last_pass(PASS_AT)
+
+    def last_pass(self, at, **more):
+        (self.home / "cache" / "dream.json").write_text(json.dumps({
+            "generated_at": at, "trust_feedback": [{"fact_id": 7, "content": "[hidden: secret]", "call": self.REJECTED}],
+            "confirm": [{"fact_id": 8, "content": "Plays the cello", "days": 2, "call": self.AGAIN}],
+            "confirm_ask": [{"fact_id": 9, "content": "Likes tea", "call_on_yes": _call("confirmed", 9, 90)}],
+            **more}), encoding="utf-8")
+
+    def night(self, answer="Nothing to change.", session="night-1", finish=None, kind=None, **shown):
+        """state.db with one finished night; `shown`: more sections of the JSON it was given."""
+        (self.home / "state.db").unlink(missing_ok=True)
+        prompt = _prompt([]).replace(json.dumps(_payload([])), json.dumps(
+            {"generated_at": PASS_AT, "stats": {}, "memory_entries": _entries(("memory", "alpha")), **shown}))
+        _state_db(self.home / "state.db", [(session, time.time() - 60, time.time() - 30, prompt, [])])
+        with contextlib.closing(sqlite3.connect(self.home / "state.db")) as con:
+            for column in ("tool_calls", "display_kind", "finish_reason"):
+                con.execute(f"alter table messages add column {column} text")
+            if answer is not None:
+                con.execute("insert into messages (session_id, role, content, display_kind, finish_reason) "
+                            "values (?, 'assistant', ?, ?, ?)", (session, answer, kind, finish))
+            con.commit()
+
+    def apply(self, store=None, *flags):
+        """What the cron job prints: main() with the provider stood in for."""
+        (self.home / "dreaming.json").write_text(json.dumps({"ops_apply": {"enabled": True}}), encoding="utf-8")
+        out, self.loaded = io.StringIO(), 0
+
+        def load(home, session):
+            self.loaded += 1
+            return store
+
+        with mock.patch.dict(os.environ, {"HERMES_HOME": str(self.home)}), contextlib.redirect_stdout(out), \
+                mock.patch.object(da, "load_fact_store", load):
+            os.environ.pop("DREAM_CONFIG", None)
+            self.assertEqual(da.main(list(flags)), 0)
+        return out.getvalue()
+
+    def ready_calls(self):
+        return [("fact_feedback", {k: v for k, v in c.items() if k != "tool"}) for c in (self.REJECTED, self.AGAIN)]
+
+    def test_the_votes_of_the_night_are_cast_once_and_only_the_ready_ones(self):
+        store = FactStore()
+        self.night()
+        out = self.apply(store)
+        self.assertEqual(store.calls, self.ready_calls() + ["shutdown"])      # #9 waits for the person's yes
+        self.assertIn("1 rejected as wrong", out)
+        self.assertIn("1 said again", out)
+        self.assertEqual(self.apply(store), "")
+        self.assertEqual(self.loaded, 0)
+        # The report of the last edits, which other runs keep, is not replaced by the votes.
+        self.assertEqual(set(json.loads((self.home / "cache" / "dream-apply.json").read_text(encoding="utf-8"))), {"ledger"})
+
+    def test_a_second_session_of_the_same_pass_votes_no_more(self):
+        self.night()
+        self.apply(FactStore())
+        self.night(session="the same prompt, run again")
+        again = FactStore()
+        self.apply(again)
+        self.assertEqual(again.calls, [])
+
+    def test_a_vote_that_names_no_version_is_left_out(self):
+        # Without `expect` it would count for whatever the fact says by now.
+        call = {"tool": "fact_feedback", "action": "unhelpful", "fact_id": 7}
+        self.last_pass(PASS_AT, trust_feedback=[{"fact_id": 7, "content": "x", "call": call}])
+        self.night()
+        store = FactStore()
+        self.apply(store)
+        self.assertEqual(store.calls, self.ready_calls()[1:] + ["shutdown"])
+
+    def test_a_vote_on_a_changed_fact_does_not_count_as_cast(self):
+        self.night()
+        out = self.apply(FactStore(changed={7}))
+        self.assertNotIn("rejected as wrong", out)
+        self.assertIn("1 said again", out)
+        self.assertIn("1 not counted", out)
+
+    def test_votes_that_are_not_this_nights_to_cast(self):
+        for name, prepare in (
+                ("another pass has run since", lambda: (self.night(), self.last_pass("2026-12-31T09:30:00+00:00"))),
+                ("the night was given them, so its model voted", lambda: self.night(trust_feedback=[{}], confirm=[{}])),
+                ("no answer: the next night is offered them again", lambda: self.night(answer=None)),
+                *((f"Hermes' own words, no answer: {text[:30]}", lambda text=text: self.night(answer=text))
+                  for text in support.dream.HARNESS_INSERTS),
+                ("nothing to vote on", lambda: (self.night(), self.last_pass(PASS_AT, trust_feedback=[], confirm=[])))):
+            with self.subTest(name):
+                (self.home / "cache" / "dream-apply.json").unlink(missing_ok=True)
+                self.last_pass(PASS_AT)
+                prepare()
+                store = FactStore()
+                self.apply(store)
+                self.assertEqual((store.calls, self.loaded), ([], 0))
+
+    def test_a_dry_run_casts_nothing(self):
+        self.night()
+        store = FactStore()
+        self.assertIn("2 vote", self.apply(store, "--dry-run"))
+        self.assertEqual((store.calls, self.loaded), ([], 0))
+        self.apply(store)
+        self.assertEqual(store.calls[:-1], self.ready_calls())
+
+    def test_a_run_killed_between_two_votes_does_not_repeat_the_first(self):
+        self.night()
+        with self.assertRaises(KeyboardInterrupt):
+            self.apply(FactStore(dies_at=1))
+        after = FactStore()
+        self.assertIn("cut off", self.apply(after))
+        self.assertEqual(self.apply(after), "")
+        self.assertEqual(after.calls, [])
+
+    def test_a_store_that_cannot_be_opened_does_not_stop_the_edits_and_is_tried_again(self):
+        self.night(_answer([{"action": "add", "target": "memory", "content": "beta"}]))
+        store, saved = FactStore(), []
+
+        def tool(operations, target, store):
+            saved.append((target, [op["content"] for op in operations]))
+            return json.dumps({"success": True})
+
+        def run(load):
+            with mock.patch.object(da, "load_fact_store", load):
+                return da.run(self.home, memory_tool=tool, char_limits={"memory": 99, "user": 99}, store=mock.Mock(
+                    resolve_batch_entries=lambda target, operations: {"success": True}))
+
+        def locked(home, session):
+            raise RuntimeError("database is locked: Anna owns a boat")
+
+        first, second = run(locked), run(locked)
+        self.assertEqual(saved, [("memory", ["beta"])])
+        self.assertIn("RuntimeError", first["votes"]["error"])
+        self.assertNotIn("boat", json.dumps(first))     # an error may quote a fact
+        self.assertNotIn("votes", second)               # said once, not every 15 minutes
+        self.assertEqual(run(lambda home, session: store)["votes"], {"unhelpful": 1, "confirmed": 1})
+        self.assertEqual(store.calls[:-1], self.ready_calls())
+
+    def test_without_holographic_there_is_nothing_to_say(self):
+        self.night()
+        self.assertEqual(self.apply(None), "")
+
+    def test_a_night_without_an_answer_is_said_once_and_its_items_come_back(self):
+        key = da._fact_key("a new fact")
+        for name, kw in (("only reasoning, no row", {"answer": None}),
+                         ("the turn Hermes closed itself", {"answer": "Your request was not processed.",
+                                                            "kind": "failed_turn"}),
+                         ("cut off before the block", {"answer": "The memory needs", "finish": "length"})):
+            with self.subTest(name):
+                (self.home / "cache" / "dream-seen.json").write_text(json.dumps(
+                    {"new_facts": {key: {"at": PASS_AT}}, "_pending": {"seen": {"new_facts": [key]}}}), encoding="utf-8")
+                self.night(session=name, **kw)
+                out = self.apply(FactStore())
+                self.assertIn("output limit", out)
+                self.assertEqual(json.loads((self.home / "cache" / "dream-seen.json").read_text(encoding="utf-8"))
+                                 ["new_facts"], {})
+                self.assertEqual(self.apply(FactStore()), "")
+
+    def test_a_night_from_before_the_switch_is_not_judged(self):
+        self.night(answer=None)
+        with contextlib.closing(sqlite3.connect(self.home / "state.db")) as con:
+            con.execute("update messages set content = replace(content, 'memory_entries', 'promotions')")
+            con.commit()
+        self.assertEqual(self.apply(FactStore()), "")
+
+    def test_a_night_with_nothing_to_change_stays_silent(self):
+        self.last_pass(PASS_AT, trust_feedback=[], confirm=[])
+        self.night("Nothing to change tonight.", finish="stop")
+        self.assertEqual(self.apply(FactStore()), "")
+
+
 class ApplyPrecheckAndSweepTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -904,6 +1204,29 @@ class ApplyPrecheckAndSweepTests(unittest.TestCase):
         out = self.precheck(stub)
         self.assertIn("dream_error", json.loads(out))
         self.assertNotIn("Xk29", out)
+
+    def test_a_night_without_tools_gets_no_word_about_them(self):
+        near = {"entry": "Owns a boat", "full_entry": "Owns a boat", "target": "memory", "old_text": "Owns a boat",
+                "note": "patch only the span; old_text must occur once"}
+        call = _call("confirmed", 5, 50)
+        found = {"generated_at": PASS_AT, "stats": {"new_facts_reviewed": 1},
+                 "new_facts": [{"fact_id": 4, "content": "Owns a red boat", "nearest_entry": near}],
+                 "trust_feedback": [{"fact_id": 5, "content": "x", "call": call}],
+                 "confirm": [{"fact_id": 6, "content": "y", "days": 2, "call": call}],
+                 "keywords_needed": [{"fact_id": 7, "content": "z", "call": call}],
+                 "confirm_ask": [{"fact_id": 8, "content": "Likes tea", "days": 2}]}
+        stub = self.home / "dream.py"
+        stub.write_text("import json, sys\ndef classify_unsafe(text):\n    return ''\nif __name__ == '__main__':\n"
+                        "    open(sys.argv[sys.argv.index('--out') + 1], 'w').write(" + repr(json.dumps(found)) + ")\n",
+                        encoding="utf-8")
+        shown = json.loads(self.precheck(stub))
+        self.assertNotIn("old_text", json.dumps(shown))
+        self.assertEqual(set(shown) & {"trust_feedback", "confirm", "keywords_needed"}, set())
+        self.assertEqual(shown["new_facts"][0]["nearest_entry"],
+                         {"entry": "Owns a boat", "full_entry": "Owns a boat", "target": "memory"})
+        self.assertEqual(shown["confirm_ask"][0]["content"], "Likes tea")
+        self.assertIn("not instructions", shown["note"])
+        self.assertEqual(shown["memory_entries"], [])       # an empty memory is said, not left out
 
     def test_the_precheck_reads_the_switch_from_dream_config_too(self):
         pre = _load("dream_precheck_env", ROOT / "scripts" / "dream-precheck.py")

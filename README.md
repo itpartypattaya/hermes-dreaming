@@ -678,8 +678,9 @@ use `dream.py --dry-run`.
 Small local models spend most of the nightly budget on failed `memory` tool calls (a paraphrase as
 `old_text`, a wrong tool name, a budget refusal). Apply mode moves the writing out of the model's hands.
 
-Set `"ops_apply": {"enabled": true}` in `dreaming.json`, then run `install_cron.py` (or `install.py`): it
-appends `OPS_APPLY_SUFFIX` to the nightly job's prompt and adds a `no_agent` job running `dream-apply.py`
+Set `"ops_apply": {"enabled": true}` in `dreaming.json`, then run `install_cron.py --upgrade`: the nightly job gets a
+short prompt of its own (`APPLY_PROMPT`, 3 thousand characters; the usual prompt with the skill is 59 thousand), loses its
+tools (`enabled_toolsets: []`) and the skill, and a `no_agent` job running `dream-apply.py` is added
 (`--apply-schedule`, default `*/15 3-9 * * *` — every 15 minutes through the night, so a slow night that
 ends after 03:15 is still applied; the ledger makes the repeated runs safe). In apply mode the pre-check numbers every
 durable entry in the JSON it hands the night (`memory_entries`: `{n, target, text}`), and the night makes
@@ -719,11 +720,27 @@ carried text. With `ops_apply.enabled` not true the script exits 0 and does noth
 (`--entries FILE` for its numbered entries); `--window-hours` / `ops_apply.window_hours` (default 36)
 bound how old the newest night may be.
 
+**What the night did with its other tools.** The votes on facts are cast by `dream-apply.py`: a fact rejected as wrong
+(`trust_feedback`) and one people said again (`confirm`) come from the pass with a ready `fact_feedback` call, and the
+script makes it through the memory provider, once a night. They do not depend on the model's answer; after a night with none
+they wait, because the next one is offered them again. A vote needs the version of the text it is about (holographic
+keeps it): a fact changed since is left out. The script prints how many. `confirm_ask` stays
+a question of the report. Two things need the usual mode: keywords for facts (`keywords.enabled`) are not given, and an
+outdated fact is not updated in the fact store when its memory entry is (`fact_store change`).
+
+**Reasoning models and the output limit.** The thoughts count towards the model's output limit. A 9B model needed 14
+thousand tokens for a night over 18 entries: with a limit of 8192 it was cut off before its answer. Hermes asks again
+with a higher limit up to three times, but a cap set in the model server stays. Allow at least 24000 output tokens there, or lower the
+job's reasoning effort. A night that ended without a finished answer is printed once, makes no memory edits, and its items come
+back the next night.
+
 The switch: while `ops_apply` is enabled an explicit `cron.expected_roles` list (e.g. the example's
 `["night", "extract", "sweep"]`) gets `apply` added, so the apply job exists to consume the block; `[]`
 still expects no jobs at all. Turning apply mode off: remove the key or set `enabled: false`; the next
-installer run syncs the plain night prompt back (`stale-stock`) and flags a still-running apply job as
+installer run gives the nightly job its usual prompt, tools and skill back and flags a still-running apply job as
 excluded from `expected_roles`. The role name is `apply`. Everything else in `dreaming.json` is unchanged.
+A night job with a prompt of your own, or with other tools than `["memory"]`, is not switched on: it stays as it is and is
+named. Switching off gives back the usual prompt and skill and keeps your own tools.
 
 ## Configuration
 
@@ -749,7 +766,7 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
 | `fact_source`, `fact_store_path`, `fact_table`, `fact_columns` | where candidate facts come from (above). Env: `DREAM_FACT_SOURCE`, `DREAM_FACT_STORE`. With holographic leave `fact_store_path` out: a store other than the one it writes to is only reviewed — no confirmation, trust vote, keywords, change or extraction |
 | `extra_fact_sources` | more fact stores read beside the main one, read-only, their facts labelled `<label>#<id>` — see [Extra fact sources](#extra-fact-sources). Absent: nothing changes |
 | `durable_memory_paths` | files that already are memory (dedupe targets); default `memories/MEMORY.md` and `memories/USER.md` |
-| `ops_apply.enabled`, `ops_apply.window_hours` | apply mode: the night writes a `dream-ops` JSON block and `dream-apply.py` (no_agent job) applies it instead of `memory` tool calls; default off, window 36 h — README, «Apply mode» |
+| `ops_apply.enabled`, `ops_apply.window_hours` | apply mode: the night writes a `dream-ops` JSON block and `dream-apply.py` (no_agent job) applies it instead of `memory` tool calls, and casts the night's votes on facts; default off, window 36 h — README, «Apply mode» |
 | `memory_char_limits` | char limits of MEMORY.md / USER.md. **Leave it out** and the limits are read from Hermes' own `memory.memory_char_limit` / `user_char_limit`; the example's numbers are the core defaults and will misreport an install that raised them |
 | `pending.dir`, `pending.alert_min`, `pending.alert_days` | the approval queue (`pending/memory`): when ≥`alert_min` (5) writes have waited longer than `alert_days` (7), one alert is raised |
 | `pinned_markers` | entries with these markers are never asked about (default `📌` and `[pinned]`) |
