@@ -17,13 +17,14 @@ is the one in `plugin.json`.
   op applies only while that entry is still exactly the text the night was shown — text anchors and their
   word-overlap match are gone, so any script works and an entry edited in between is skipped, not clobbered.
   Ops that share a `group` label apply together or not at all (a merge: patch one entry, remove another);
-  adds and patches are written before any remove, and a remove without a group is skipped when any add or
+  the edits of one file go in one core call, so a merge fits into a file that is nearly full, and only a remove
+  whose patch or add is in the other file waits for it; a remove without a group is skipped when any add or
   patch of the block was skipped. Only the newest night is looked at, only once it has finished, and a block
   is applied once (session id + block hash in the report's `ledger`; a block whose JSON could not be read
   goes in too, so its error prints once). The result (saved, waiting for approval, skipped) is printed
   through the apply job's delivery — the same place the night's report goes — and a skipped item is
-  released from the night's cooldown (the keys the night recorded in `seen._pending`; a skipped add
-  releases the night's keys) so it comes back. The script exits 0 when `ops_apply.enabled` is not true;
+  released from the night's cooldown (a skipped add or patch releases the new facts, promotions and conflicts of
+  `seen._pending`; facts the night voted on stay on cooldown) so it comes back. The script exits 0 when `ops_apply.enabled` is not true;
   while it is true an explicit `cron.expected_roles` list gets `apply` added (the example config's
   night/extract/sweep now creates the apply job; `[]` still expects none). `cache/dream-apply.json` is
   written 0600 and holds no entry text (action, number and result only; the text goes to stdout) — the

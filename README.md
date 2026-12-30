@@ -695,20 +695,23 @@ A patch or remove names the entry by its number `n` — never by quoted text, so
 paraphrase cannot select the wrong one. `dream-apply.py` looks at the **newest** night only, and only
 once it has finished (a session still running has no final answer); an older night with a block is never
 reused. An op applies only while the numbered entry is still exactly the text the night was shown — the
-entry edited or removed since, or a text that appears twice, is skipped and named. Adds and patches are
-written before any remove, so a remove never lands ahead of the patch or add it belongs to. Ops that
+entry edited or removed since, or a text that appears twice, is skipped and named. The edits of one file go
+in one core call, which checks the size once, so a merge fits into a file that is nearly full; only a remove
+whose patch or add is in the other file waits until that file is written. Ops that
 share a `group` label apply together or not at all (a merge: patch one entry, remove another), and a
 remove without a group is skipped when any add or patch of the block was skipped (a small model
 sometimes forgets `group`). The script enforces the night caps (6 ops, 3 adds) and each file's char
-limit, and sends each target as one atomic core `memory` batch call — the same caller path a model tool
+limit, and sends each batch through the core `memory` tool, all or nothing — the same caller path a model tool
 call takes, so scanning, write approval and locking still apply. The result (saved, waiting for
 approval, skipped) is printed whenever there was a block, through the apply job's delivery — the same
 place the night's report goes — without the JSON block; nothing is printed when there was no block. A
 block is applied once: the session id and the block's hash are kept in the report's `ledger`, a block
-whose JSON could not be read included (its error is printed once, not every 15 minutes). A skipped item
-does not stay on the night's cooldown: its keys from `seen._pending` are cleared (a skipped add releases
-the night's pending keys, since the cooldown is stored under the candidate fact's text), so the next
-night shows it again. `cache/dream-apply.json` is written with mode 0600 and holds no entry text — action,
+whose JSON could not be read included (its error is printed once, not every 15 minutes). Apply mode needs Hermes 0.22 or newer. The ledger is written
+before the first edit, so a run cut off half way is reported, not repeated. A skipped item
+does not stay on the night's cooldown: a skipped add or patch clears the keys of the new facts, promotions and
+conflicts the night showed (`seen._pending`; the op does not say which fact it came from), so the next
+night shows them again. Facts the night voted on (`fact_feedback`) stay on cooldown, and an edit that had
+nothing to change counts as handled. `cache/dream-apply.json` is written with mode 0600 and holds no entry text — action,
 number and result only (the text goes to stdout); the forget sweep still cleans an older report that
 carried text. With `ops_apply.enabled` not true the script exits 0 and does nothing.
 `--dry-run` plans and reports without writing; `--from-text FILE` takes the night's answer from a file

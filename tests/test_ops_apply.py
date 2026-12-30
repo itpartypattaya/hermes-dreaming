@@ -11,6 +11,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import home_guard  # noqa: F401  (throwaway HERMES_HOME before any script is loaded)
 import test_install as support
@@ -158,7 +159,8 @@ class OpsApplyInstallTests(unittest.TestCase):
 
     def test_prompt_status_switches_between_the_two_stock_prompts(self):
         plain, ops = ic.DREAM_PROMPT, ic.DREAM_PROMPT + ic.OPS_APPLY_SUFFIX
-        job = lambda p: {"script": ic.DREAM_SCRIPT, "prompt": p}
+        def job(p):
+            return {"script": ic.DREAM_SCRIPT, "prompt": p}
         self.config(enabled=False)
         self.assertEqual(ic.prompt_status(job(plain)), "current")
         self.assertEqual(ic.prompt_status(job(ops)), "stale-stock")
@@ -211,10 +213,11 @@ class DreamApplyParsingTests(unittest.TestCase):
     def test_parse_block_rejects_bad_input(self):
         for text in ("nothing",
                      "```dream-ops\nnot json\n```",
-                     '```dream-ops\n{"ops": []}\n```',
+                     _answer([{"action": "remove", "n": 1}]) + "Correction:\n```dream-ops\n{\"ops\": [",
                      '```dream-ops\n{"ops": [{"action": "zap", "content": "x"}]}\n```',
                      '```dream-ops\n{"ops": [{"action": "patch", "content": "x"}]}\n```',
                      '```dream-ops\n{"ops": [{"action": "remove", "n": 0}]}\n```',
+                     '```dream-ops\n{"ops": [{"action": "remove", "n": 1.9}]}\n```',
                      '```dream-ops\n{"ops": [{"action": "add", "content": "x", "target": "elsewhere"}]}\n```',
                      '```dream-ops\n{"ops": [{"action": "add", "n": 1}]}\n```'):
             with self.assertRaises(ValueError, msg=text):
@@ -340,27 +343,26 @@ class DreamApplyRunTests(unittest.TestCase):
 
     def run_apply(self, **kw):
         kw.setdefault("memory_tool", self.tool)
-        kw.setdefault("store", object())
+        kw.setdefault("store", self.core_like(self.limits())["store"])
         kw.setdefault("char_limits", self.limits())
         return da.run(self.home, **kw)
 
     def report_file(self):
         return json.loads((self.home / "cache" / "dream-apply.json").read_text(encoding="utf-8"))
 
-    def test_writes_go_before_removes_and_the_report_has_no_entry_text(self):
+    def test_the_edits_of_one_file_go_in_one_batch_and_the_report_has_no_entry_text(self):
         self.write_memory("alpha entry one\n§\nbeta entry two")
         entries = _entries(("memory", "alpha entry one"), ("memory", "beta entry two"))
         text = _answer([{"action": "remove", "target": "memory", "n": 2},
                         {"action": "add", "target": "memory", "content": "gamma"}])
         report = self.run_apply(from_text=text, entries=entries)
-        self.assertEqual(len(self.calls), 2)
-        self.assertEqual([o["action"] for o in self.calls[0]["operations"]], ["add"])
-        self.assertEqual([o["action"] for o in self.calls[1]["operations"]], ["remove"])
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual([o["action"] for o in self.calls[0]["operations"]], ["remove", "add"])
         self.assertEqual(self.calls[0]["target"], "memory")
         self.assertEqual(report["skipped"], [])
         self.assertEqual(report["applied"], [
-            {"action": "add", "target": "memory", "n": None, "result": "applied"},
             {"action": "remove", "target": "memory", "n": 2, "result": "applied"},
+            {"action": "add", "target": "memory", "n": None, "result": "applied"},
         ])
         raw = (self.home / "cache" / "dream-apply.json").read_text(encoding="utf-8")
         for leaked in ("alpha entry one", "beta entry two", "gamma"):
@@ -383,6 +385,304 @@ class DreamApplyRunTests(unittest.TestCase):
         self.assertEqual(report["applied"], [])
         self.assertEqual({r["action"] for r in report["skipped"]}, {"patch", "remove"})
         self.assertIn("group", [r for r in report["skipped"] if r["action"] == "remove"][0]["reason"])
+
+    def core_like(self, limits, before_write=None):
+        """(memory_tool, store) with the core's batch rules (tools/memory_tool_store.py) on the real files: all or
+        nothing; the size checked once per CALL, on the result of that call alone, never for a batch of removes
+        only; an entry looked up exactly, then as a part of a longer one, unless `matched_entry` pins it; and
+        resolve_batch_entries, the same walk without the write. `before_write(target)` runs right before a write:
+        what a person or another process does at that moment."""
+        case = self
+
+        def walk(target, operations):
+            if any("BLOCKED" in (op.get("content") or "") for op in operations):
+                return None, "Operation 1: content scan refused"
+            entries = da.read_entries(case.home, target)
+            for op in operations:
+                if op["action"] == "add":
+                    entries.append(op["content"])
+                    continue
+                old = op.get("matched_entry") or op["old_text"]
+                hits = [e for e in entries if e == old] or (
+                    [] if op.get("matched_entry") else [e for e in entries if old in e])
+                if not hits:
+                    return None, f"No entry matched '{old}'."
+                i = entries.index(hits[0])
+                entries[i:i + 1] = ([] if op["action"] == "remove"
+                                    else [hits[0].replace(op["old_text"], op["content"])])
+            if (len(da.ENTRY_DELIMITER.join(entries)) > limits[target]
+                    and any(op["action"] != "remove" for op in operations)):
+                return None, "over the limit"
+            return entries, None
+
+        class Store:
+            def resolve_batch_entries(self, target, operations):
+                error = walk(target, operations)[1]
+                return {"success": False, "error": error} if error else {"success": True}
+
+        def tool(operations, target, store):
+            case.calls.append({"operations": operations, "target": target})
+            if before_write:
+                before_write(target)
+            entries, error = walk(target, operations)
+            if error or target in case.fail_targets:
+                return json.dumps({"success": False, "error": error or "Write gate refused."})
+            case.write_memory(da.ENTRY_DELIMITER.join(entries), name=da.TARGETS[target])
+            return json.dumps({"success": True})
+        return {"memory_tool": tool, "store": Store()}
+
+    def test_a_merge_goes_through_in_a_file_that_is_nearly_full(self):
+        # The night merges exactly when the file is full: the patch alone does not fit, with the remove it does.
+        scooter, service, filler = "The bike is a red scooter", "The scooter was serviced in May", "x" * 100
+        merged = "The bike is a red scooter, serviced in May"
+        self.write_memory(da.ENTRY_DELIMITER.join([scooter, service, filler]))
+        limits = {"memory": len(da.ENTRY_DELIMITER.join([scooter, service, filler])) + 2, "user": 1375}
+        report = self.run_apply(
+            from_text=_answer([{"action": "patch", "n": 1, "content": merged, "group": "m"},
+                               {"action": "remove", "n": 2, "group": "m"}]),
+            entries=_entries(("memory", scooter), ("memory", service), ("memory", filler)),
+            char_limits=limits, **self.core_like(limits))
+        self.assertEqual(report["skipped"], [])
+        self.assertEqual(da.read_entries(self.home, "memory"), [merged, filler])
+
+    def test_an_add_is_not_planned_on_the_room_of_a_remove_that_comes_later(self):
+        # The remove waits for the USER.md patch, so its room is not there yet when MEMORY.md is written: the add
+        # that needs it is skipped by itself, and the other edit of MEMORY.md is still saved.
+        old, stale, filler = "Allergic to penicillin", "Works from the office", "x" * 60
+        self.write_memory(da.ENTRY_DELIMITER.join([old, stale, filler]))
+        self.write_memory("Health: a check-up once a year", name="USER.md")
+        limits = {"memory": len(da.ENTRY_DELIMITER.join([old, stale, filler])) + 2, "user": 1375}
+        report = self.run_apply(
+            from_text=_answer([
+                {"action": "remove", "n": 1, "group": "m"},
+                {"action": "patch", "n": 4, "content": "Health: a check-up once a year, allergic to penicillin",
+                 "group": "m"},
+                {"action": "patch", "n": 2, "content": "Works from home"},
+                {"action": "add", "target": "memory", "content": "Plays tennis on Tuesdays"}]),
+            entries=_entries(("memory", old), ("memory", stale), ("memory", filler),
+                             ("user", "Health: a check-up once a year")),
+            char_limits=limits, **self.core_like(limits))
+        self.assertEqual([r["action"] for r in report["skipped"]], ["add"])
+        self.assertEqual(da.read_entries(self.home, "memory"), ["Works from home", filler])
+        self.assertEqual(da.read_entries(self.home, "user"),
+                         ["Health: a check-up once a year, allergic to penicillin"])
+
+    def test_a_remove_without_a_group_waits_for_the_other_file(self):
+        # The label is forgotten and the patch of USER.md is refused: the entry of MEMORY.md has to stay.
+        self.write_memory("Allergic to penicillin\n§\nWorks from home")
+        self.write_memory("Health: a check-up once a year", name="USER.md")
+        self.fail_targets = {"user"}
+        report = self.run_apply(
+            from_text=_answer([{"action": "remove", "n": 1},
+                               {"action": "patch", "n": 3, "content": "Health: allergic to penicillin"}]),
+            entries=_entries(("memory", "Allergic to penicillin"), ("memory", "Works from home"),
+                             ("user", "Health: a check-up once a year")),
+            **self.core_like(self.limits()))
+        self.assertEqual(report["applied"], [])
+        self.assertEqual(da.read_entries(self.home, "memory"), ["Allergic to penicillin", "Works from home"])
+
+    def test_an_edit_that_was_saved_is_not_reported_as_skipped(self):
+        # One group, a patch in each file; the dry run passes, MEMORY.md is saved, then the write of USER.md fails.
+        self.write_memory("alpha")
+        self.write_memory("beta", name="USER.md")
+        self.fail_targets = {"user"}
+        report = self.run_apply(
+            from_text=_answer([{"action": "patch", "n": 1, "content": "alpha two", "group": "m"},
+                               {"action": "patch", "n": 2, "content": "beta two", "group": "m"}]),
+            entries=_entries(("memory", "alpha"), ("user", "beta")),
+            **self.core_like(self.limits()))
+        self.assertEqual([(r["target"], r["result"]) for r in report["applied"]], [("memory", "applied")])
+        self.assertEqual([r["target"] for r in report["skipped"]], ["user"])
+
+    def test_a_group_across_the_files_is_refused_before_the_first_write(self):
+        self.write_memory("alpha")
+        self.write_memory("beta", name="USER.md")
+        report = self.run_apply(
+            from_text=_answer([{"action": "patch", "n": 1, "content": "alpha two", "group": "m"},
+                               {"action": "patch", "n": 2, "content": "BLOCKED by the scan", "group": "m"}]),
+            entries=_entries(("memory", "alpha"), ("user", "beta")), **self.core_like(self.limits()))
+        self.assertEqual(report["applied"], [])
+        self.assertEqual(da.read_entries(self.home, "memory"), ["alpha"])
+
+    def test_an_entry_the_person_extends_at_that_moment_stays(self):
+        # Planned on "Works from home"; the person adds to it before the core writes.
+        for op in ({"action": "remove", "n": 1}, {"action": "patch", "n": 1, "content": "Works from an office"}):
+            with self.subTest(op["action"]):
+                self.write_memory("Works from home\n§\nOwns a bike")
+                edited = "Works from home except on Fridays\n§\nOwns a bike"
+                report = self.run_apply(
+                    from_text=_answer([op]),
+                    entries=_entries(("memory", "Works from home"), ("memory", "Owns a bike")),
+                    **self.core_like(self.limits(), before_write=lambda target: self.write_memory(edited)))
+                self.assertEqual(report["applied"], [])
+                self.assertEqual(da.read_entries(self.home, "memory"),
+                                 ["Works from home except on Fridays", "Owns a bike"])
+
+    def test_a_label_on_the_remove_alone_does_not_lose_the_entry(self):
+        # A merge whose patch is skipped (the person edited entry 1); the model labelled only the remove.
+        self.write_memory("The bike is blue\n§\nIt was serviced in May")
+        report = self.run_apply(
+            from_text=_answer([{"action": "patch", "n": 1, "content": "The bike is red, serviced in May"},
+                               {"action": "remove", "n": 2, "group": "m"}]),
+            entries=_entries(("memory", "The bike is red"), ("memory", "It was serviced in May")),
+            **self.core_like(self.limits()))
+        self.assertEqual(report["applied"], [])
+        self.assertEqual(da.read_entries(self.home, "memory"), ["The bike is blue", "It was serviced in May"])
+
+    def test_a_merge_whose_text_is_already_there_removes_the_copy(self):
+        # The group says so; without a label the same remove is held back (the test above on ungrouped removes).
+        self.write_memory("The bike is red, serviced in May\n§\nThe bike is red")
+        report = self.run_apply(
+            from_text=_answer([{"action": "patch", "n": 1, "content": "The bike is red, serviced in May",
+                                "group": "m"}, {"action": "remove", "n": 2, "group": "m"}]),
+            entries=_entries(("memory", "The bike is red, serviced in May"), ("memory", "The bike is red")),
+            **self.core_like(self.limits()))
+        self.assertEqual([r["action"] for r in report["applied"]], ["remove"])
+        self.assertEqual(da.read_entries(self.home, "memory"), ["The bike is red, serviced in May"])
+
+    def test_a_group_never_removes_the_text_it_counts_on(self):
+        # The model "merges" by adding or patching in a text that is there already, and removes that entry too.
+        for name, keep in (("add", {"action": "add", "target": "memory", "content": "The bike is red"}),
+                           ("patch", {"action": "patch", "n": 1, "content": "The bike is red"})):
+            with self.subTest(name):
+                self.write_memory("The bike is red\n§\nThe red bike\n§\nOwns a boat")
+                report = self.run_apply(
+                    from_text=_answer([{**keep, "group": "m"}, {"action": "remove", "n": 1, "group": "m"},
+                                       {"action": "remove", "n": 2, "group": "m"}]),
+                    entries=_entries(("memory", "The bike is red"), ("memory", "The red bike"),
+                                     ("memory", "Owns a boat")), **self.core_like(self.limits()))
+                self.assertEqual(report["applied"], [])
+                self.assertEqual(da.read_entries(self.home, "memory"),
+                                 ["The bike is red", "The red bike", "Owns a boat"])
+
+    def test_a_copy_stays_when_the_person_has_just_deleted_the_other_one(self):
+        self.write_memory("The bike is red\n§\nThe red bike\n§\nOwns a boat")
+        core = self.core_like(self.limits())
+        dry_run = core["store"].resolve_batch_entries
+
+        def person_deletes(target, operations):
+            result = dry_run(target, operations)
+            self.write_memory("The red bike\n§\nOwns a boat")
+            return result
+        core["store"].resolve_batch_entries = person_deletes
+        report = self.run_apply(
+            from_text=_answer([{"action": "patch", "n": 1, "content": "The bike is red", "group": "m"},
+                               {"action": "remove", "n": 2, "group": "m"}]),
+            entries=_entries(("memory", "The bike is red"), ("memory", "The red bike"), ("memory", "Owns a boat")),
+            **core)
+        self.assertEqual(report["applied"], [])
+        self.assertEqual(da.read_entries(self.home, "memory"), ["The red bike", "Owns a boat"])
+
+    def test_the_second_file_is_not_written_when_the_first_one_is_refused(self):
+        self.write_memory("alpha")
+        self.write_memory("beta", name="USER.md")
+        self.fail_targets = {"memory"}         # the dry run passes, the write does not
+        report = self.run_apply(
+            from_text=_answer([{"action": "patch", "n": 1, "content": "alpha two", "group": "m"},
+                               {"action": "patch", "n": 2, "content": "beta two", "group": "m"}]),
+            entries=_entries(("memory", "alpha"), ("user", "beta")), **self.core_like(self.limits()))
+        self.assertEqual(report["applied"], [])
+        self.assertEqual(da.read_entries(self.home, "user"), ["beta"])
+
+    def test_a_core_without_the_dry_run_gets_no_edits(self):
+        self.write_memory("alpha")
+        report = self.run_apply(from_text=_answer([{"action": "remove", "n": 1}]), entries=_entries(("memory", "alpha")),
+                                memory_tool=self.core_like(self.limits())["memory_tool"], store=object())
+        self.assertEqual((self.calls, report["applied"], len(report["skipped"])), ([], [], 1))
+        self.assertIn("0.22", report["_display"][0])
+
+    def test_an_empty_list_means_no_edits(self):
+        self.night_showed(new_facts=[self.FACT])
+        report = self.run_apply(from_text=_answer([]), entries=[])
+        self.assertEqual((report["ops"], report["skipped"]), (0, []))
+        self.assertEqual(self.on_cooldown(), {"new_facts": [self.FACT]})
+
+    def test_cooldowns_that_could_not_be_saved_are_not_reported_as_cleared(self):
+        self.night_showed(new_facts=[self.FACT])
+        with mock.patch.object(da, "_write_private", side_effect=OSError("disk full")):
+            self.assertEqual(da.reopen_cooldowns(self.home, [], release_all=True), 0)
+
+    def test_a_run_cut_off_after_the_write_is_not_repeated(self):
+        self.write_memory("alpha")
+        _state_db(self.home / "state.db", [("night-1", time.time() - 60, time.time() - 30, _prompt(
+            _entries(("memory", "alpha"))), [_answer([{"action": "add", "target": "memory", "content": "beta"}])])])
+        core = self.core_like(self.limits())
+
+        def killed(**kw):
+            core["memory_tool"](**kw)
+            raise KeyboardInterrupt            # the machine goes down right after the write
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_apply(memory_tool=killed, store=core["store"])
+        self.assertEqual(da.read_entries(self.home, "memory"), ["alpha", "beta"])
+        self.write_memory("alpha")             # the person deletes the new entry
+        self.night_showed(new_facts=[self.FACT])
+        report = self.run_apply(**core)
+        self.assertEqual(da.read_entries(self.home, "memory"), ["alpha"])
+        self.assertIn("cut off", report["skipped"][0]["reason"])      # and the person is told, once
+        self.assertEqual(self.on_cooldown(), {})
+        self.assertEqual(self.run_apply(**core)["skipped"], [])
+
+    def test_nothing_is_written_when_the_ledger_cannot_be(self):
+        self.write_memory("alpha")
+        _state_db(self.home / "state.db", [("night-1", time.time() - 60, time.time() - 30, _prompt(
+            _entries(("memory", "alpha"))), [_answer([{"action": "remove", "n": 1}])])])
+        (self.home / "cache" / "dream-apply.json").mkdir()            # cannot be replaced by a file
+        report = self.run_apply(**self.core_like(self.limits()))
+        self.assertEqual((self.calls, report["applied"]), ([], []))
+        self.assertIn("ledger", report["skipped"][0]["reason"])
+
+    def test_the_last_report_outlives_the_runs_that_find_nothing_new(self):
+        self.write_memory("alpha")
+        _state_db(self.home / "state.db", [("night-1", time.time() - 60, time.time() - 30, _prompt(
+            _entries(("memory", "alpha"))), [_answer([{"action": "remove", "n": 1}])])])
+        self.run_apply(**self.core_like(self.limits()))
+        first = self.report_file()
+        self.assertEqual(len(first["applied"]), 1)
+        self.run_apply(**self.core_like(self.limits()))
+        self.assertEqual(self.report_file(), first)
+
+    def test_the_report_file_holds_no_text_of_a_refusal_or_of_the_model(self):
+        secret = "the spare key is under the mat"
+        self.write_memory(secret)
+        remove = {"action": "remove", "n": 1}
+        for name, ops in (("the core quotes the entry", [remove]),
+                          ("a group label", [{**remove, "group": secret}, {"action": "patch", "n": 9, "content": "x",
+                                                                            "group": secret}]),
+                          ("an unknown action", [{"action": secret}]),
+                          ("an unknown target", [{"action": "add", "target": secret, "content": "x"}])):
+            with self.subTest(name):
+                self.write_memory(secret)
+                report = self.run_apply(
+                    from_text=_answer(ops), entries=_entries(("memory", secret)),
+                    **self.core_like(self.limits(), before_write=lambda target: self.write_memory("changed")))
+                self.assertEqual((report["applied"], len(report["skipped"])), ([], len(ops)))
+                self.assertNotIn("spare key", (self.home / "cache" / "dream-apply.json").read_text(encoding="utf-8"))
+
+    def night(self, *messages):
+        """state.db of one finished night with the core's own columns: (content, tool_calls)."""
+        entries = _entries(("memory", "alpha"), ("memory", "beta"))
+        _state_db(self.home / "state.db", [("night-1", time.time() - 60, time.time() - 30, _prompt(entries), [])])
+        con = sqlite3.connect(self.home / "state.db")
+        con.execute("alter table messages add column tool_calls text")
+        con.executemany("insert into messages (session_id, role, content, tool_calls) values "
+                        "('night-1', 'assistant', ?, ?)", messages)
+        con.commit()
+        con.close()
+        self.write_memory("alpha\n§\nbeta")
+        self.night_showed(new_facts=[self.FACT])
+        return self.run_apply(**self.core_like(self.limits()))
+
+    def test_only_the_final_answer_counts(self):
+        block = _answer([{"action": "remove", "n": 2}])
+        report = self.night((block, '[{"name": "fact_feedback"}]'), ("On reflection: nothing to change.", None))
+        self.assertEqual(da.read_entries(self.home, "memory"), ["alpha", "beta"])
+        self.assertEqual(report["ops"], -1)                 # said once, and the items come back
+        self.assertEqual(self.on_cooldown(), {})
+
+    def test_an_answer_cut_off_inside_the_block_brings_the_items_back(self):
+        report = self.night((_answer([{"action": "remove", "n": 2}])[:-20], None))
+        self.assertEqual(report["ops"], -1)
+        self.assertEqual(self.on_cooldown(), {})
 
     def test_second_run_of_the_same_block_does_nothing(self):
         self.write_memory("alpha entry one")
@@ -485,25 +785,56 @@ class DreamApplyRunTests(unittest.TestCase):
         self.assertNotIn(asked_key, seen["_pending"]["asked"])
         self.assertNotIn(asked_key, asked)
 
-    def test_a_skipped_add_releases_the_nights_pending_fact_keys(self):
-        # The cooldown is stored under the candidate fact's text; the add is a reworded entry, so the
-        # op's own text cannot find the key — the night's `_pending` keys are released instead.
+    def night_showed(self, **buckets):
+        """dream-seen.json as dream.py leaves it after a night that showed these keys."""
+        stamp = {"at": "2026-12-28T03:00:00+00:00", "fact_id": 7}
+        (self.home / "cache" / "dream-seen.json").write_text(json.dumps({
+            **{name: {k: stamp for k in keys} for name, keys in buckets.items()},
+            "_pending": {"generated_at": "2026-12-28T03:00:00+00:00", "seen": buckets, "asked": []}}),
+            encoding="utf-8")
+
+    def on_cooldown(self):
+        """{bucket: keys} still resting, the same in the night's own record."""
+        seen = json.loads((self.home / "cache" / "dream-seen.json").read_text(encoding="utf-8"))
+        pending = seen.pop("_pending")["seen"]
+        resting = {name: sorted(keys) for name, keys in seen.items() if keys}
+        self.assertEqual(resting, {name: sorted(keys) for name, keys in pending.items() if keys})
+        return resting
+
+    FACT = da._fact_key("the original candidate fact")     # not the text of the reworded entry
+    VOTED = {"fact_decays": [FACT], "trust_feedback": [da._fact_key("rejected by the person")], "confirm": [FACT],
+             "confirm_ask": [da._fact_key("asked about")], "keywords_needed": [da._fact_key("no keywords")]}
+
+    def test_a_skipped_edit_comes_back_but_the_votes_of_the_night_do_not(self):
+        # fact_feedback was called by the night itself: shown again, the same fact would get a second vote.
+        self.write_memory("alpha entry one (edited by hand)")
+        for name, op, limits in (
+                ("add over the limit", {"action": "add", "target": "memory", "content": "reworded " * 9}, 40),
+                ("patch of a changed entry", {"action": "patch", "n": 1, "content": "alpha two"}, 2200)):
+            with self.subTest(name):
+                self.night_showed(new_facts=[self.FACT], promotions=["p"], conflicts=["c"], **self.VOTED)
+                report = self.run_apply(from_text=_answer([op]), entries=_entries(("memory", "alpha entry one")),
+                                        char_limits=self.limits(memory=limits))
+                self.assertEqual(report["applied"], [])
+                self.assertEqual(self.on_cooldown(), self.VOTED)
+
+    def test_an_edit_that_changes_nothing_is_handled_and_keeps_its_cooldown(self):
         self.write_memory("a reworded entry already in memory")
-        entries = _entries(("memory", "a reworded entry already in memory"))
-        fact_key = da._fact_key("the original candidate fact")
-        seen_path = self.home / "cache" / "dream-seen.json"
-        seen_path.write_text(json.dumps({
-            "new_facts": {fact_key: {"at": "2026-12-01T03:00:00+00:00"}},
-            "_pending": {"seen": {"new_facts": [fact_key]}, "asked": []}}), encoding="utf-8")
-        report = self.run_apply(from_text=_answer(
-            [{"action": "add", "target": "memory", "content": "a reworded entry already in memory"}]),
-            entries=entries)
-        self.assertEqual(report["applied"], [])
-        self.assertIn("already present", report["skipped"][0]["reason"])
-        self.assertGreaterEqual(report["reopened"], 2)
-        seen = json.loads(seen_path.read_text(encoding="utf-8"))
-        self.assertNotIn(fact_key, seen["new_facts"])
-        self.assertNotIn(fact_key, seen["_pending"]["seen"]["new_facts"])
+        for op in ({"action": "add", "target": "memory", "content": "a reworded entry already in memory"},
+                   {"action": "patch", "n": 1, "content": "a reworded entry already in memory"}):
+            with self.subTest(op["action"]):
+                self.night_showed(new_facts=[self.FACT])
+                report = self.run_apply(from_text=_answer([op]),
+                                        entries=_entries(("memory", "a reworded entry already in memory")))
+                self.assertEqual(len(report["skipped"]), 1)
+                self.assertEqual(report["reopened"], 0)
+                self.assertEqual(self.on_cooldown(), {"new_facts": [self.FACT]})
+
+    def test_a_broken_block_does_not_bring_the_votes_back(self):
+        self.night_showed(new_facts=[self.FACT], **self.VOTED)
+        report = self.run_apply(from_text="```dream-ops\n{not json\n```\n", entries=[])
+        self.assertEqual(report["ops"], -1)
+        self.assertEqual(self.on_cooldown(), self.VOTED)
 
 
 class ApplyPrecheckAndSweepTests(unittest.TestCase):

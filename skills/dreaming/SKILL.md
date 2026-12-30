@@ -435,18 +435,18 @@ The model makes no `memory` call and reports its edits as **proposed**. `dream-a
 newest night only, once it has finished (a session still running has no final answer), takes the numbered
 entries from that night's prompt, and applies a patch/remove only while the numbered entry is still
 exactly the text the night was shown — an entry edited or removed since, or a text that appears twice, is
-skipped and named. Adds and patches are written before any remove (a remove never lands ahead of the
-patch or add it belongs to). Ops that share a `group` label apply together or not at all (a merge: patch
+skipped and named. The edits of one file go in one call (the core checks the size per call, so a merge fits
+into a file that is nearly full); only a remove whose patch or add is in the other file waits for it. Ops that share a `group` label apply together or not at all (a merge: patch
 one entry, remove another), and a remove without a group is skipped when any add or patch of the block
 was skipped (a small model sometimes forgets `group`). It enforces the night caps (6 ops, 3 adds) and
-the store char limit, applies each target in one atomic core `memory` batch call (the same path a model
+the store char limit, applies each batch through the core `memory` tool, all or nothing (the same path a model
 tool call takes, so scanning, write-approval and locking still apply), and prints the result (saved,
 waiting for approval, skipped) through the apply job's delivery — the same place the night's report goes —
 without the JSON block. A block is applied once: the session id and the block hash are kept in
 `cache/dream-apply.json` (0600, no entry text — action, number and result only), a block whose JSON could
-not be read included, so its error prints once. A skipped item is released from the night's cooldown (the
-keys the night recorded in `seen._pending`; a skipped add releases the night's keys since the cooldown is
-stored under the candidate fact's text), so the next night shows it again. Switch off: the script exits 0
+not be read included, so its error prints once. A skipped add or patch releases the new facts, promotions
+and conflicts the night showed from their cooldown (`seen._pending`), so the next night shows them again;
+facts the night voted on stay on cooldown, and an edit that had nothing to change counts as handled. Switch off: the script exits 0
 and does nothing. `--dry-run` reports without changing anything; `--from-text FILE` takes the night's
 answer from a file (`--entries FILE` for its numbered entries). Details: README, «Apply mode».
 

@@ -11,13 +11,15 @@ after the night, every 15 minutes through the night so a slow night is not misse
 only while that numbered entry is still exactly the text the night was shown, fits the batch into
 the char budget, and applies it through the core `memory_tool` batch path (one atomic call per
 store, the same caller path a model's tool call takes, so scanning, write-approval and locking stay
-in effect). Adds and patches are written before any remove, so a remove never lands ahead of the
-patch or add it belongs to; ops that share a `group` label apply together or not at all (a merge:
-patch one entry, remove another), and a remove without a group is skipped when any add or patch of
-the block was skipped. A skipped item does not stay on the night's cooldown: the keys the night
-recorded for the items it showed (`seen._pending`) are cleared so the next night shows them again.
+in effect). The edits of one file go in one call: the core checks the size per call, so a merge fits
+into a file that is nearly full. Only a remove whose patch or add is in the other file waits for it,
+in a second call. Ops that share a `group` label apply together or not at all (a merge: patch one
+entry, remove another), and a remove without a group is skipped when any add or patch of the block
+was skipped. A skipped item does not stay on the night's cooldown: the keys the night recorded for
+what it could have written (`seen._pending`) are cleared so the next night shows them again.
 
-Only the NEWEST dream session is looked at, and only once it has finished; a block is applied once —
+Only the NEWEST dream session is looked at, only once it has finished, and only its final answer; a block
+is applied once, also when a run is cut off half way (it is then said, not repeated) —
 the session id and the block's hash are kept in the report file's `ledger`, a block whose JSON could
 not be read included (its error is then printed once, not every 15 minutes). With
 `ops_apply.enabled` not true the script does nothing (exit 0). The report file holds no entry text:
@@ -42,6 +44,7 @@ import os
 import re
 import sqlite3
 import sys
+import tempfile
 import time
 import unicodedata
 from pathlib import Path
@@ -60,6 +63,11 @@ LEADING_DELIMITER_RE = re.compile("^[\\s\ufeff]*§[ \t]*\r?\n")
 ACTIONS = ("add", "patch", "remove")
 TARGETS = {"memory": "MEMORY.md", "user": "USER.md"}
 STATE_FILES = {"seen": "cache/dream-seen.json", "asked": "cache/dream-asked.json"}
+# The buckets of dream-seen.json whose items end in a memory edit: what a skipped edit gives back.
+EDIT_BUCKETS = ("new_facts", "promotions", "conflicts")
+# Items the night dealt with itself: a vote or keywords (fact_feedback, fact_store), a question in its report.
+# Never given back here: shown again, the same fact would get a second vote.
+KEPT_BUCKETS = ("trust_feedback", "confirm", "confirm_ask", "keywords_needed", "fact_decays")
 
 
 def _hermes_home() -> Path:
@@ -117,31 +125,34 @@ def _read_json(path: Path) -> Any:
 
 
 def _write_private(path: Path, text: str) -> None:
-    """Write `text` to `path` readable by the owner only (mode 0600): the file holds memory entries."""
+    """Write `text` to `path`, readable by the owner only, whole or not at all (dream.py's writer): a file cut
+    off half way would read as "no state" — no ledger, no cooldowns."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")   # mode 0600
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
-    finally:
+        os.replace(tmp, str(path))
+    except BaseException:
         try:
-            os.chmod(str(path), 0o600)
+            os.unlink(tmp)
         except OSError:
             pass
+        raise
 
 
 # ── parsing the model's block ─────────────────────────────────────────────────────────────
 
 def parse_ops_block(text: str) -> list[dict[str, Any]]:
-    """Return the validated ops list from the LAST ```dream-ops fence in `text`.
+    """Return the validated ops list from the LAST ```dream-ops fence in `text`; an empty list is "no edits".
 
     Raises ValueError with a short reason when no block, bad JSON, or a malformed op is found.
     An op is {action, target, n, content, group}; patch/remove name the entry by its number `n`
     (from `memory_entries` the pre-check numbered), add carries `target` + `content`.
     """
     fences = FENCE_RE.findall(text or "")
-    if not fences:
-        raise ValueError("no ```dream-ops block found")
+    if not fences or "```dream-ops" in FENCE_RE.split(text)[-1].lower():      # cut off: an earlier one is outdated
+        raise ValueError("the final answer has no complete ```dream-ops block at its end")
     raw = fences[-1].strip()
     try:
         data = json.loads(raw)
@@ -156,36 +167,31 @@ def parse_ops_block(text: str) -> list[dict[str, Any]]:
         action = str(op.get("action") or "").strip().lower()
         target = str(op.get("target") or "").strip().lower()
         if action not in ACTIONS:
-            raise ValueError(f"op {i}: unknown action {op.get('action')!r} (use add, patch or remove)")
+            raise ValueError(f"op {i}: unknown action (use add, patch or remove)")
         content = op.get("content")
         content = content.strip() if isinstance(content, str) else ""
         n_raw = op.get("n")
-        n: Optional[int] = None
-        if isinstance(n_raw, bool):
-            n = None
-        elif isinstance(n_raw, (int, float)) or (isinstance(n_raw, str) and n_raw.strip().lstrip("-").isdigit()):
-            try:
-                n = int(n_raw)
-            except (TypeError, ValueError):
-                n = None
+        n: Optional[int] = None         # a whole number, or its digits in quotes; 1.9 is not entry 1
+        if isinstance(n_raw, int) and not isinstance(n_raw, bool):
+            n = n_raw
+        elif isinstance(n_raw, str) and re.fullmatch(r"\s*[0-9]+\s*", n_raw):
+            n = int(n_raw)
         group = op.get("group")
         group = group.strip() if isinstance(group, str) and group.strip() else None
         if action == "add":
             target = target or "memory"
             if target not in TARGETS:
-                raise ValueError(f"op {i}: unknown target {op.get('target')!r} (use memory or user)")
+                raise ValueError(f"op {i}: unknown target (use memory or user)")
             if not content:
                 raise ValueError(f"op {i} (add): content is required")
         else:
             if target and target not in TARGETS:
-                raise ValueError(f"op {i}: unknown target {op.get('target')!r} (use memory or user)")
+                raise ValueError(f"op {i}: unknown target (use memory or user)")
             if n is None or n < 1:
                 raise ValueError(f"op {i} ({action}): n is required — the entry's number in memory_entries")
             if action == "patch" and not content:
                 raise ValueError(f"op {i} (patch): content is required")
         ops.append({"action": action, "target": target, "n": n, "content": content, "group": group})
-    if not ops:
-        raise ValueError("dream-ops block has an empty ops list")
     return ops
 
 
@@ -231,9 +237,11 @@ def extract_memory_entries(prompt_text: str) -> dict[int, dict[str, str]]:
 # ── finding the night's answer ────────────────────────────────────────────────────────────
 
 def find_night(state_db: Path, window_hours: float = WINDOW_HOURS) -> tuple[Optional[dict[str, Any]], str]:
-    """(night, note): the NEWEST dream session, once it has finished and has a dream-ops block.
+    """(night, note): the NEWEST dream session, once it has finished and has begun a dream-ops block.
 
-    night = {"session", "text" (the assistant message carrying the last block), "entries", "hash"}.
+    night = {"session", "text" (the FINAL answer), "entries", "hash"}. A block of an earlier message is not
+    applied: the night may have dropped it since. Such a night, or one cut off inside the block, is still
+    returned — its text does not parse, so it is said once and its items come back.
     A session still running (no `ended_at`), older than `window_hours`, or without a block gives
     (None, note): the earlier nights are never looked at.
     """
@@ -263,16 +271,17 @@ def find_night(state_db: Path, window_hours: float = WINDOW_HOURS) -> tuple[Opti
             "select content from messages where session_id = ? and role = 'user' and content like ? "
             "order by id limit 1", (session_id, f"%{NIGHT_PROMPT_MARKER}%")).fetchone()
         entries = extract_memory_entries(prompt[0] if prompt else "")
+        # An answer as dream.py's `_agent_answers` counts one: not the text before a tool call, not a failed turn.
+        columns = {r[1] for r in conn.execute("pragma table_info(messages)")}
+        final = " and ".join(["trim(coalesce(content, '')) != ''"]
+                             + (["coalesce(tool_calls, '') = ''"] if "tool_calls" in columns else [])
+                             + (["coalesce(display_kind, '') != 'failed_turn'"] if "display_kind" in columns else []))
         rows = conn.execute(
-            "select content from messages where session_id = ? and role = 'assistant' "
-            "and content like '%```dream-ops%' order by id desc", (session_id,)).fetchall()
-        text = None
-        for (content,) in rows:
-            if FENCE_RE.search(content or ""):
-                text = content
-                break
-        if text is None:
+            f"select content, {final} from messages where session_id = ? and role = 'assistant' order by id desc",
+            (session_id,)).fetchall()
+        if not any("```dream-ops" in (content or "").lower() for content, _ in rows):
             return None, f"newest dream session ({str(session_id)[:18]}) has no dream-ops block"
+        text = next((content for content, is_final in rows if is_final), "")
         return ({"session": session_id, "text": text, "entries": entries,
                  "hash": hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]},
                 f"session {str(session_id)[:18]}")
@@ -298,18 +307,23 @@ def _load_ledger(home: Path) -> list[dict[str, Any]]:
     return [r for r in ledger if isinstance(r, dict)] if isinstance(ledger, list) else []
 
 
-def _already_applied(ledger: list[dict[str, Any]], session: Any, block_hash: str) -> bool:
-    return any(r.get("session") == session and r.get("hash") == block_hash for r in ledger)
+def _handled_before(ledger: list[dict[str, Any]], session: Any, block_hash: str) -> Optional[dict[str, Any]]:
+    return next((r for r in ledger if r.get("session") == session and r.get("hash") == block_hash), None)
 
 
-def _remember(report: dict[str, Any], ledger: list[dict[str, Any]], session: Any, block_hash: str,
-              result: str) -> None:
+def _remember(ledger: list[dict[str, Any]], session: Any, block_hash: str, result: str) -> dict[str, Any]:
     """Put the block into the ledger so no later run handles it again (a broken block too: its
     error is printed once, not every 15 minutes)."""
-    ledger.append({"session": session, "hash": block_hash, "at": int(time.time()), "result": result})
-    kept = ledger[-LEDGER_KEEP:]
-    ledger[:] = kept
-    report["ledger"] = kept
+    row = {"session": session, "hash": block_hash, "at": int(time.time()), "result": result}
+    ledger.append(row)
+    del ledger[:-LEDGER_KEEP]
+    return row
+
+
+def _nothing_applied(report: dict[str, Any], display: list[str], reason: str) -> None:
+    report["ops"] = -1
+    report["skipped"] = [{"action": None, "target": None, "n": None, "result": "skipped", "reason": reason}]
+    display.append(f"- {reason}")
 
 
 # ── entries and planning (pure, unit-testable) ────────────────────────────────────────────
@@ -342,6 +356,7 @@ def plan_target(entries: list[str], recs: list[dict[str, Any]], shown: dict[int,
             rec["text"] = content
             if content in working:
                 rec["reason"] = "add skipped: an entry with this text is already present"
+                rec["handled"] = content in entries      # not when it is there only as this block would make it
                 continue
             working.append(content)
             rec["core"] = {"action": "add", "content": content}
@@ -370,12 +385,23 @@ def plan_target(entries: list[str], recs: list[dict[str, Any]], shown: dict[int,
             rec["core"] = {"action": "remove", "old_text": old_text}
         elif op["content"] == old_text:
             rec["reason"] = "patch skipped: content equals the entry"
+            rec["handled"] = True
         else:
             working[idx] = op["content"]
             # core has no batch "replace": a patch whose old_text is the whole entry swaps it
             rec["core"] = {"action": "patch", "old_text": old_text, "content": op["content"]}
+    recheck_handled(recs, working)
     if char_limit:
         _fit_budget(entries, recs, char_limit)
+
+
+def recheck_handled(recs: list[dict[str, Any]], entries: list[str]) -> None:
+    """An op with nothing to change counts as applied only while its text is in the file: another op of the block,
+    or the person, may take it out — and a remove that counts on it would take the last copy."""
+    for rec in recs:
+        if rec.get("handled") and rec["op"]["content"] not in entries:
+            rec["handled"] = False
+            rec["reason"] = f"{rec['op']['action']} skipped: its text was there already, but does not stay in the file"
 
 
 def _final_size(entries: list[str], planned: list[dict[str, Any]]) -> int:
@@ -411,15 +437,25 @@ def _fit_budget(entries: list[str], recs: list[dict[str, Any]], char_limit: int)
             rec["core"] = None
 
 
+def merge_label(rec: dict[str, Any], recs: list[dict[str, Any]]) -> Optional[str]:
+    """The `group` of a remove, None when no add or patch of the block has it: the model labelled one half of
+    the merge only, so the label does not say which text took the entry over."""
+    group = rec["op"].get("group")
+    return group if group and any(r["op"]["action"] != "remove" and r["op"].get("group") == group
+                                  for r in recs) else None
+
+
 def drop_failed_groups(recs: list[dict[str, Any]]) -> None:
-    """Ops that share a `group` label apply together or not at all (a merge: patch + remove)."""
-    failed = {r["op"].get("group") for r in recs if r["core"] is None and r["op"].get("group")}
+    """Ops that share a `group` label apply together or not at all (a merge: patch + remove). An op with
+    nothing to change is as good as applied: its text is in the file."""
+    failed = {r["op"].get("group") for r in recs
+              if r["core"] is None and not r.get("handled") and r["op"].get("group")}
     if not failed:
         return
     for r in recs:
         g = r["op"].get("group")
-        if r["core"] is not None and g in failed:
-            r["reason"] = (f"{r['op']['action']} skipped: another op of its group {g!r} was skipped "
+        if r["core"] is not None and not r.get("written") and g in failed:
+            r["reason"] = (f"{r['op']['action']} skipped: another op of its group was skipped "
                            "— a group applies together or not at all")
             r["core"] = None
 
@@ -428,13 +464,61 @@ def drop_ungrouped_removes(recs: list[dict[str, Any]]) -> None:
     """A small model sometimes forgets the `group` label: when any add or patch of the block was
     skipped, a remove without a group may be half of a merge whose other half is gone — skip it too."""
     changes = [r for r in recs if r["op"]["action"] in ("add", "patch")]
-    if not any(r["core"] is None for r in changes):
+    if not any(r["core"] is None for r in changes):      # one that changes nothing too: is this its merge?
         return
     for r in recs:
-        if r["core"] is not None and r["op"]["action"] == "remove" and not r["op"].get("group"):
+        if (r["core"] is not None and not r.get("written") and r["op"]["action"] == "remove"
+                and not merge_label(r, recs)):
             r["reason"] = ("remove skipped: an add or patch of this block was skipped — a remove "
-                           "without a group is not applied then")
+                           "without a group (or alone in it) is not applied then")
             r["core"] = None
+
+
+def waits_for_other_file(rec: dict[str, Any], recs: list[dict[str, Any]]) -> bool:
+    """A remove whose patch or add is in the other file (without a label: may be in the other file) goes
+    after that file is written — the core can still refuse it, and the entry would be lost."""
+    if rec["op"]["action"] != "remove":
+        return False
+    group = merge_label(rec, recs)
+    return any(r["core"] is not None and r["op"]["action"] != "remove" and r["target"] != rec["target"]
+               and (not group or r["op"].get("group") == group) for r in recs)
+
+
+def settle_plan(recs: list[dict[str, Any]], entries: dict[str, list[str]], limits: dict[str, int]) -> None:
+    """Drop ops until the plan holds as it will be written. The room of a waiting remove is not there yet when
+    its file is written, and dropping one op can take a group, a remove and its room with it — so repeat."""
+    while True:
+        planned = sum(r["core"] is not None for r in recs)
+        drop_failed_groups(recs)
+        drop_ungrouped_removes(recs)
+        for target, present in entries.items():
+            if limits.get(target):
+                _fit_budget(present, [r for r in recs if r["target"] == target
+                                      and not waits_for_other_file(r, recs)], limits[target])
+        if sum(r["core"] is not None for r in recs) == planned:
+            return
+
+
+def _in_one_call(recs: list[dict[str, Any]], target: str) -> list[dict[str, Any]]:
+    return [r for r in recs if r["core"] is not None and r["target"] == target and not waits_for_other_file(r, recs)]
+
+
+def dry_run_batches(store, recs: list[dict[str, Any]], entries: dict[str, list[str]],
+                    limits: dict[str, int]) -> None:
+    """Ask the core about every file before the first one is written: a refusal it can foresee (content scan,
+    size, a changed entry) then stops a group that spans both files as a whole."""
+    check = getattr(store, "resolve_batch_entries", None) or (lambda target, operations: {
+        "success": False, "error": "apply mode needs Hermes 0.22 or newer"})
+    for target in TARGETS:
+        batch = _in_one_call(recs, target)
+        if not batch:
+            continue
+        result = check(target, _core_ops(batch))
+        if not result.get("success"):
+            _refuse(batch, target, result)
+            settle_plan(recs, entries, limits)
+            dry_run_batches(store, recs, entries, limits)      # fewer ops now: ask again
+            return
 
 
 # ── cooldown release for skipped items ────────────────────────────────────────────────────
@@ -476,9 +560,9 @@ def _cooldown_keys(rec: dict[str, Any]) -> set[str]:
 
 
 def _pending_keys(home: Path, config_path: str | None = None) -> set[str]:
-    """The keys the last dream pass recorded for the items it showed (`seen._pending`): the exact
-    seen-bucket keys and md `asked` keys — for an add, that is the candidate fact's text, which
-    is what the cooldown is stored under; a reworded new entry cannot reproduce it."""
+    """The keys the last dream pass recorded for the items it could have written to memory
+    (`seen._pending`, EDIT_BUCKETS): the cooldown is stored under the candidate fact's text, which a
+    reworded entry cannot reproduce."""
     data = _read_json(state_path(home, "seen", config_path))
     pending = data.get("_pending") if isinstance(data, dict) else None
     keys: set[str] = set()
@@ -486,24 +570,24 @@ def _pending_keys(home: Path, config_path: str | None = None) -> set[str]:
         return keys
     shown = pending.get("seen")
     if isinstance(shown, dict):
-        for v in shown.values():
+        for name in EDIT_BUCKETS:
+            v = shown.get(name)
             if isinstance(v, list):
                 keys |= {x for x in v if isinstance(x, str)}
-    asked = pending.get("asked")
-    if isinstance(asked, list):
-        keys |= {x for x in asked if isinstance(x, str)}
     return keys
 
 
 def _strip_keys(node: Any, keys: set[str]) -> int:
-    """Remove `keys` from dicts and from string lists, at any depth; how many went."""
+    """Remove `keys` from dicts and from string lists, at any depth, KEPT_BUCKETS left alone (one
+    fact has the same key in every bucket); how many went."""
     n = 0
     if isinstance(node, dict):
         for k in [k for k in node if k in keys]:
             node.pop(k)
             n += 1
-        for v in node.values():
-            n += _strip_keys(v, keys)
+        for name, v in node.items():
+            if name not in KEPT_BUCKETS:
+                n += _strip_keys(v, keys)
     elif isinstance(node, list):
         keep = [x for x in node if not (isinstance(x, str) and x in keys)]
         if len(keep) != len(node):
@@ -517,20 +601,20 @@ def reopen_cooldowns(home: Path, recs: list[dict[str, Any]], config_path: str | 
     """Clear the seen/asked cooldown keys of the items whose op was skipped — the item was not
     handled, so the next night shows it again. Returns how many keys went.
 
-    A skipped patch/remove releases the entry's own key (made from the text it named). A skipped add
-    releases the whole night's `_pending` keys: the key is stored under the candidate fact's text,
-    not the reworded new entry's, so the op cannot name it. A block that could not be read at all
-    (`release_all`) releases the whole night too.
+    A skipped patch/remove releases the entry's own key (made from the text it named). A skipped add or
+    patch also releases what the night could have written (`_pending_keys`): the op does not say which
+    fact it came from. So does a block that could not be read at all (`release_all`). An op that had
+    nothing to change is handled and releases nothing.
     """
     keys: set[str] = set()
     if release_all:
         keys |= _pending_keys(home, config_path)
     for r in recs:
-        if r["core"] is not None or not r["reason"]:
+        if r["core"] is not None or not r["reason"] or r.get("handled"):
             continue
-        if r["op"]["action"] == "add":
+        if r["op"]["action"] != "remove":
             keys |= _pending_keys(home, config_path)
-        else:
+        if r["op"]["action"] != "add":
             keys |= _cooldown_keys(r)
     if not keys:
         return 0
@@ -542,11 +626,11 @@ def reopen_cooldowns(home: Path, recs: list[dict[str, Any]], config_path: str | 
             continue
         gone = _strip_keys(data, keys)
         if gone:
-            removed += gone
             try:
                 _write_private(path, json.dumps(data, ensure_ascii=False, indent=1) + "\n")
-            except OSError:
-                pass
+                removed += gone
+            except OSError as exc:
+                print(f"dream-apply: cooldowns not cleared: {exc}", file=sys.stderr)
     return removed
 
 
@@ -578,19 +662,32 @@ def load_core(home: Path):
     return memory_tool, load_on_disk_store()
 
 
+def _core_ops(recs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The ops as the core takes them. `matched_entry` pins the whole entry under the core's lock: without it an
+    entry the person has just made longer still matches as a part, and the new text would go."""
+    return [{**r["core"], "matched_entry": r["core"]["old_text"]} if "old_text" in r["core"] else r["core"]
+            for r in recs]
+
+
+def _refuse(recs: list[dict[str, Any]], target: str, result: dict[str, Any]) -> None:
+    """The core's message may quote an entry: it is printed (`detail`), the report file gets a fixed reason."""
+    detail = (str(result.get("error") or "").splitlines() or [""])[0][:200]
+    for r in recs:
+        r["reason"] = f"{r['op']['action']} skipped: the memory store refused the edits of this file"
+        r["detail"] = f"{target}: {detail}"
+        r["core"] = None
+
+
 def _apply_target(memory_tool, store, target: str, recs: list[dict[str, Any]],
                   display: list[str]) -> list[dict[str, Any]]:
     """One atomic core batch call for `target`'s planned records. Returns the result records."""
-    raw = memory_tool(operations=[r["core"] for r in recs], target=target, store=store)
+    raw = memory_tool(operations=_core_ops(recs), target=target, store=store)
     try:
         result = json.loads(raw) if isinstance(raw, str) else dict(raw)
     except (TypeError, ValueError):
         result = {"success": False, "error": f"unreadable memory_tool result: {str(raw)[:200]}"}
     if not result.get("success"):
-        reason = str(result.get("error") or "batch refused").splitlines()[0][:200]
-        for r in recs:
-            r["reason"] = f"{r['op']['action']} skipped ({target}): {reason}"
-            r["core"] = None
+        _refuse(recs, target, result)
         return []
     staged = bool(result.get("staged"))
     tag = "staged for approval" if staged else "applied"
@@ -599,6 +696,7 @@ def _apply_target(memory_tool, store, target: str, recs: list[dict[str, Any]],
         op = r["core"]
         label = (r.get("text") or op.get("content") or op.get("old_text") or "").replace("\n", " ")[:60]
         display.append(f"✓ {op['action']} {target} ({tag}): {label}…")
+        r["written"] = True
         out.append({"action": op["action"], "target": target, "n": r["n"],
                     "result": "staged" if staged else "applied"})
     return out
@@ -630,7 +728,8 @@ def _skipped_lines(recs: list[dict[str, Any]]) -> list[str]:
         op = r["op"]
         where = f" {r['target']}" + (f" n={r['n']}" if r.get("n") is not None else "")
         snip = _snippet(r)
-        lines.append(f"- {op['action']}{where}: {r['reason']}" + (f" — {snip}" if snip else ""))
+        lines.append(f"- {op['action']}{where}: {r['reason']}" + (f" — {snip}" if snip else "")
+                     + (f" ({r['detail']})" if r.get("detail") else ""))
     return lines
 
 
@@ -643,9 +742,8 @@ def run(home: Path, **kw) -> dict[str, Any]:
     human-readable lines (with text) for stdout and is not written.
     """
     report = _run_pass(home, **kw)
-    display = report.pop("_display", [])
-    _write_report(home, report)
-    report["_display"] = display
+    if report["ops"] and not kw.get("dry_run"):      # a run with nothing new keeps the last real report
+        _write_report(home, report)
     return report
 
 
@@ -667,7 +765,15 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
         report["note"] = note
         if night is None:
             return report
-        if _already_applied(ledger, night["session"], night["hash"]):
+        before = _handled_before(ledger, night["session"], night["hash"])
+        if before and before.get("result") == "started":
+            if not dry_run:
+                before["result"] = "cut off"
+                report["reopened"] = reopen_cooldowns(home, [], config_path, release_all=True)
+            _nothing_applied(report, display, "the last run was cut off while it was writing: some edits may be "
+                                              "saved, look at MEMORY.md and USER.md; the block is not applied again")
+            return report
+        if before:
             report["note"] = f"{note}: this block was applied already"
             report["already_applied"] = True
             return report
@@ -675,16 +781,15 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
     try:
         ops = parse_ops_block(text)
     except ValueError as exc:
-        report["ops"] = -1
-        report["skipped"].append({"action": None, "target": None, "n": None,
-                                  "result": "skipped", "reason": str(exc)})
-        display.append(f"- {exc}")
+        _nothing_applied(report, display, str(exc))
         if session is not None and block_hash and not dry_run:
-            _remember(report, ledger, session, block_hash, "unparsed")
+            _remember(ledger, session, block_hash, "unparsed")
         if not dry_run:
             report["reopened"] = reopen_cooldowns(home, [], config_path, release_all=True)
         return report
     report["ops"] = len(ops)
+    if not ops:
+        return report
 
     # Records: one per op, with the shown text / target the group rule and cooldown release need.
     recs: list[dict[str, Any]] = []
@@ -707,39 +812,43 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
                 continue
             adds += 1
         kept += 1
-    if not kept:
-        report["skipped"] = [_skipped_entry(r) for r in recs if r["reason"]]
-        display.extend(_skipped_lines(recs))
-        if not dry_run:
-            report["reopened"] = reopen_cooldowns(home, recs, config_path)
-        return report
 
     by_target: dict[str, list[dict[str, Any]]] = {t: [] for t in TARGETS}
     for rec in recs:
         if rec["reason"] is None:
             by_target.setdefault(rec["target"], []).append(rec)
 
-    deadline = _apply_limits(home, memory_tool, store, char_limits)
+    limits = _apply_limits(home, memory_tool, store, char_limits)
+    present = {target: read_entries(home, target) for target in TARGETS}
     for target in TARGETS:
-        if by_target.get(target):
-            plan_target(read_entries(home, target), by_target[target], shown,
-                        (deadline or {}).get(target) or None)
-    drop_failed_groups(recs)
+        plan_target(present[target], by_target[target], shown, limits.get(target) or None)
+    settle_plan(recs, present, limits)
 
     if any(r["core"] is not None for r in recs) and (memory_tool is None or store is None):
         memory_tool, store = load_core(home)
+    dry_run_batches(store, recs, present, limits)
+
+    # The claim: on disk before the first write, so a run cut off half way is not repeated — an entry the person
+    # deleted in between would come back.
+    claim = None
+    if session is not None and block_hash and not dry_run:
+        claim = _remember(ledger, session, block_hash, "started")
+        if not _write_report(home, report):
+            _nothing_applied(report, display, "the ledger (cache/dream-apply.json) cannot be written — nothing applied")
+            return report
 
     applied: list[dict[str, Any]] = []
     would: list[dict[str, Any]] = []
-    # Adds and patches first, file by file; only then the removes — a remove must never land before
-    # the patch or add of its group in another file succeeded (the core may refuse that file's batch).
-    for phase in (("add", "patch"), ("remove",)):
-        if phase == ("remove",):
+    # One call per file, then the removes that waited for the other file — if it was written.
+    at_once = [r for target in TARGETS for r in _in_one_call(recs, target)]
+    waiting = [r for r in recs if r["core"] is not None and waits_for_other_file(r, recs)]
+    for part in (at_once, waiting):
+        for target in TARGETS:
+            # What the write before this one, or the person, has changed since the plan.
+            recheck_handled([r for r in recs if r["target"] == target], read_entries(home, target))
             drop_failed_groups(recs)
             drop_ungrouped_removes(recs)
-        for target in TARGETS:
-            planned = [r for r in recs if r["core"] is not None and r["target"] == target
-                       and r["op"]["action"] in phase]
+            planned = [r for r in part if r["core"] is not None and r["target"] == target]
             if not planned:
                 continue
             if dry_run:
@@ -756,8 +865,8 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
     display.extend(_skipped_lines(recs))
     if dry_run:
         return report
-    if session is not None and block_hash:
-        _remember(report, ledger, session, block_hash, "applied")
+    if claim is not None:
+        claim["result"] = "applied"
     report["reopened"] = reopen_cooldowns(home, recs, config_path)
     return report
 
@@ -779,11 +888,13 @@ def _apply_limits(home: Path, memory_tool, store, char_limits: dict[str, int] | 
     return limits
 
 
-def _write_report(home: Path, report: dict[str, Any]) -> None:
+def _write_report(home: Path, report: dict[str, Any]) -> bool:
+    kept = {k: v for k, v in report.items() if k != "_display"}      # the printed lines carry entry text
     try:
-        _write_private(_report_path(home), json.dumps(report, indent=1, ensure_ascii=False) + "\n")
+        _write_private(_report_path(home), json.dumps(kept, indent=1, ensure_ascii=False) + "\n")
     except OSError:
-        pass
+        return False
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -823,7 +934,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if report["ops"] == -1 or report["ops"] > 0 or args.dry_run:
         tag = "dream-apply (dry run)" if args.dry_run else "dream-apply"
-        print(f"🧪 {tag}: {len(report['applied'])} applied, {len(report['skipped'])} skipped "
+        staged = sum(r["result"] == "staged" for r in report["applied"])
+        print(f"🧪 {tag}: {len(report['applied']) - staged} applied, "
+              + (f"{staged} waiting for approval, " if staged else "") + f"{len(report['skipped'])} skipped "
               f"(of {max(report['ops'], 0)} proposed)")
         for line in report.get("_display", []):
             print(f"  {line}")
