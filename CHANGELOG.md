@@ -33,7 +33,8 @@ is the one in `plugin.json`.
   the core interpreter lookup also covers Windows and the container venv. The night's votes on facts
   (`trust_feedback`, `confirm`) are cast by dream-apply.py through the memory provider, once a night; keywords and
   `fact_store change` need the usual mode. A night that ended without a finished answer, a reasoning model out of
-  output tokens for one, is printed once and its items come back. Switching the mode off gives the nightly job its prompt,
+  output tokens for one, is printed once and its items come back. Edits written outside the block, or after
+  it, are said and nothing is applied; an answer cut off at the output limit is not applied, whatever it held. Switching the mode off gives the nightly job its prompt,
   tools and skill back; a night job with a prompt or tools of one's own is not switched on, and is named. Off by default: with the key
   absent or `enabled: false` nothing changes.
 

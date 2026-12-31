@@ -442,7 +442,8 @@ was skipped (a small model sometimes forgets `group`). It enforces the night cap
 the store char limit, applies each batch through the core `memory` tool, all or nothing (the same path a model
 tool call takes, so scanning, write-approval and locking still apply), and prints the result (saved,
 waiting for approval, skipped) through the apply job's delivery — the same place the night's report goes —
-without the JSON block. A block is applied once: the session id and the block hash are kept in
+without the JSON block. Edits written outside the block, or after it, are said and
+nothing is applied. A block is applied once: the session id and the block hash are kept in
 `cache/dream-apply.json` (0600, no entry text — action, number and result only), a block whose JSON could
 not be read included, so its error prints once. A skipped add or patch releases the new facts, promotions
 and conflicts the night showed from their cooldown (`seen._pending`), so the next night shows them again;

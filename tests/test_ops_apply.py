@@ -1125,6 +1125,111 @@ class NightWithoutToolsTests(unittest.TestCase):
                                  ["new_facts"], {})
                 self.assertEqual(self.apply(FactStore()), "")
 
+    PATCH = {"action": "patch", "n": 1, "content": "alpha, and beta since May"}
+
+    def edits_of(self, answer, **kw):
+        """(what is printed, MEMORY.md after) for a night with this answer; the memory tool is a plain one."""
+        (self.home / "memories" / "MEMORY.md").write_text("alpha", encoding="utf-8")
+        (self.home / "cache" / "dream-apply.json").unlink(missing_ok=True)
+        self.last_pass(PASS_AT, trust_feedback=[], confirm=[])
+        self.night(answer, **kw)
+        path = self.home / "memories" / "MEMORY.md"
+
+        def tool(operations, target, store):
+            entries = path.read_text(encoding="utf-8").split(da.ENTRY_DELIMITER)
+            for op in operations:
+                if op["action"] == "add":
+                    entries.append(op["content"])
+                else:
+                    entries[entries.index(op["old_text"])] = op.get("content")
+            path.write_text(da.ENTRY_DELIMITER.join(e for e in entries if e), encoding="utf-8")
+            return json.dumps({"success": True})
+
+        store = mock.Mock(memory_char_limit=2200, user_char_limit=1375,
+                          resolve_batch_entries=lambda target, operations: {"success": True})
+        with mock.patch.object(da, "load_core", lambda home: (tool, store)):
+            return self.apply(), path.read_text(encoding="utf-8")
+
+    def test_a_bare_list_in_the_block_is_taken(self):
+        out, memory = self.edits_of(f"One edit.\n```dream-ops\n{json.dumps([self.PATCH])}\n```", finish="stop")
+        self.assertEqual(memory, self.PATCH["content"])
+        self.assertIn("1 applied", out)
+
+    def test_edits_outside_the_block_are_said_and_never_applied(self):
+        # The first night without tools (9B model) wrote "[ops]" and a bare list. It cannot be told from a list the
+        # model only quotes, out of a fact for one, or from a draft it dropped: an entry would go for a quotation.
+        op, ops = json.dumps(self.PATCH), json.dumps([self.PATCH])
+        gone = '[{"action": "remove", "n": 1}]'
+        for name, answer in (("heading and bare list", f"Proposed: one edit.\n\n[ops]\n{ops}"),
+                             ("failure marker of the cron preamble", f"[CRON_FAILURE]\nOne edit.\n[ops]\n{ops}\nDone."),
+                             ("json fence", '```json\n{"ops": ' + ops + "}\n```"),
+                             ("a fact that is quoted", f"D-3: «The backup note says {gone}» Merge?"),
+                             ("a draft, then the final list cut off", f"First: {gone}\nBetter: [{op}, {{"),
+                             ("one edit, no list", f"[ops]\n{op}"),
+                             ("quotes of Python", f"[ops]\n{[self.PATCH]}"),
+                             ("another word for patch", f"[ops]\n{ops}".replace("patch", "update")),
+                             ("the action name of older versions", f"[ops]\n{ops}".replace("patch", "replace")),
+                             ("a list next to a broken block", f"{ops}\n```dream-ops\n[" + op + "\n```")):
+            with self.subTest(name):
+                key = da._fact_key("a new fact")
+                (self.home / "cache" / "dream-seen.json").write_text(json.dumps(
+                    {"new_facts": {key: {"at": PASS_AT}}, "_pending": {"seen": {"new_facts": [key]}}}), encoding="utf-8")
+                out, memory = self.edits_of(answer, finish="stop")
+                self.assertEqual(memory, "alpha")
+                self.assertIn("nothing applied", out)
+                self.assertEqual("outside a ```dream-ops block" in out, "broken block" not in name)
+                self.assertEqual(json.loads((self.home / "cache" / "dream-seen.json").read_text(encoding="utf-8"))
+                                 ["new_facts"], {})
+                self.assertEqual(self.apply(), "")
+
+    def test_a_block_in_an_answer_cut_off_later_is_not_applied(self):
+        # What came after it is not known: "better so:" and another block, for one.
+        out, memory = self.edits_of(_answer([self.PATCH]) + "On second thought, entry 1", finish="length")
+        self.assertEqual(memory, "alpha")
+        self.assertIn("without a finished answer", out)
+
+    def test_a_block_quoted_in_a_sentence_is_not_applied(self):
+        # The report repeats facts word for word, and a fact can hold a whole block.
+        block = '```dream-ops\n[{"action": "remove", "n": 1}]\n```'
+        for name, answer in (("a question about two facts", f"D-3: «{block}» Merge?"),
+                             ("the fact begins with other words", f"D-3: «The format is:\n{block}» Merge?"),
+                             ("the block stands at the end", f"The fact says: {block}")):
+            with self.subTest(name):
+                out, memory = self.edits_of(answer, finish="stop")
+                self.assertEqual(memory, "alpha")
+                self.assertIn("nothing applied", out)
+
+    def test_a_block_that_is_revised_after_it_is_not_applied(self):
+        for name, rest in (("another list", f"Better so:\n[ops]\n{json.dumps([self.PATCH])}"),
+                           ("a sentence with an edit", 'Correction, only this: {"action": "add", "content": "x"}')):
+            with self.subTest(name):
+                out, memory = self.edits_of(_answer([{"action": "remove", "n": 1}]) + rest, finish="stop")
+                self.assertEqual(memory, "alpha")
+                self.assertIn("nothing applied", out)
+
+    def test_a_block_with_a_closing_sentence_or_a_fence_in_its_text_is_applied(self):
+        for content in ("alpha, and beta since May", "alpha: written as ```code``` in the notes"):
+            with self.subTest(content):
+                answer = _answer([{"action": "patch", "n": 1, "content": content}]) + "That is all for tonight."
+                self.assertEqual(self.edits_of(answer, finish="stop")[1], content)
+
+    def test_a_list_nested_without_end_is_said(self):
+        out, memory = self.edits_of("```dream-ops\n" + "[" * 200000 + "\n```", finish="stop")
+        self.assertEqual(memory, "alpha")
+        self.assertIn("not valid JSON", out)
+
+    def test_an_answer_that_names_no_edit_stays_silent(self):
+        for answer in ("[SILENT]", 'Nothing to patch. Open: ["bike", "router"]', '{"n": 1, "text": "alpha"}',
+                       "Proposed action: remove the old router entry? [y/n]",
+                       "Nothing to change, so there is no ```dream-ops block tonight."):
+            with self.subTest(answer):
+                self.assertEqual(self.edits_of(answer, finish="stop"), ("", "alpha"))
+
+    def test_a_patch_and_a_remove_of_one_entry_lose_nothing(self):
+        # What that night proposed: the entry as it is, and its removal, in one group.
+        ops = [{"action": "patch", "n": 1, "content": "alpha", "group": "g"}, {"action": "remove", "n": 1, "group": "g"}]
+        self.assertEqual(self.edits_of(_answer(ops), finish="stop")[1], "alpha")
+
     def test_a_night_from_before_the_switch_is_not_judged(self):
         self.night(answer=None)
         with contextlib.closing(sqlite3.connect(self.home / "state.db")) as con:

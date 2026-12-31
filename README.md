@@ -706,7 +706,8 @@ sometimes forgets `group`). The script enforces the night caps (6 ops, 3 adds) a
 limit, and sends each batch through the core `memory` tool, all or nothing — the same caller path a model tool
 call takes, so scanning, write approval and locking still apply. The result (saved, waiting for
 approval, skipped) is printed whenever there was a block, through the apply job's delivery — the same
-place the night's report goes — without the JSON block; nothing is printed when there was no block. A
+place the night's report goes — without the JSON block; nothing is printed when the night proposed no edits. Edits
+written outside the block are said and not applied, nor is a block with other edits after it: they cannot be told from a draft or from a text the answer only quotes. A
 block is applied once: the session id and the block's hash are kept in the report's `ledger`, a block
 whose JSON could not be read included (its error is printed once, not every 15 minutes). Apply mode needs Hermes 0.22 or newer. The ledger is written
 before the first edit, so a run cut off half way is reported, not repeated. A skipped item

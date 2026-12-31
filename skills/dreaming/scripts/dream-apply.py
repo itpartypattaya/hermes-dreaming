@@ -62,7 +62,13 @@ MAX_ADDS = 3             # new entries in one night's block
 WINDOW_HOURS = 36        # how far back the newest night may be
 LEDGER_KEEP = 30         # applied blocks remembered (session + hash)
 NIGHT_PROMPT_MARKER = "nightly dream JSON"   # the stock DREAM_PROMPT opens with this
-FENCE_RE = re.compile(r"```dream-ops[ \t]*\r?\n(.*?)```", re.S | re.I)
+# Both fences on lines of their own (the closing one may end the last line of JSON): a fact quoted in the report can hold
+# a whole block, and there other text stands on one of these lines.
+OPEN_RE = re.compile(r"^[ \t]*```dream-ops", re.M | re.I)
+FENCE_RE = re.compile(OPEN_RE.pattern + r"[ \t]*\r?\n(.*?)```[ \t]*\r?$", re.S | re.M | re.I)
+# An edit written outside the block: said, never applied. It may be a draft, or a text the answer quotes.
+EDIT_RE = re.compile(r"""["']action["']\s*:\s*["'](?:add|patch|replace|update|edit|remove|delete)["']""",
+                     re.I)
 ENTRY_DELIMITER = "\n§\n"
 LEADING_DELIMITER_RE = re.compile("^[\\s\ufeff]*§[ \t]*\r?\n")
 ACTIONS = ("add", "patch", "remove")
@@ -158,6 +164,10 @@ def _write_private(path: Path, text: str) -> None:
 
 # ── parsing the model's block ─────────────────────────────────────────────────────────────
 
+def proposes_edits(text: str) -> bool:
+    return bool(OPEN_RE.search(text or "") or EDIT_RE.search(text or ""))
+
+
 def parse_ops_block(text: str) -> list[dict[str, Any]]:
     """Return the validated ops list from the LAST ```dream-ops fence in `text`; an empty list is "no edits".
 
@@ -166,13 +176,16 @@ def parse_ops_block(text: str) -> list[dict[str, Any]]:
     (from `memory_entries` the pre-check numbered), add carries `target` + `content`.
     """
     fences = FENCE_RE.findall(text or "")
-    if not fences or "```dream-ops" in FENCE_RE.split(text)[-1].lower():      # cut off: an earlier one is outdated
+    if not OPEN_RE.search(text or "") and proposes_edits(text):
+        raise ValueError("the model wrote its edits outside a ```dream-ops block: none was applied")
+    if not fences or proposes_edits(FENCE_RE.split(text)[-1]):      # edits after the block: it is outdated
         raise ValueError("the final answer has no complete ```dream-ops block at its end")
-    raw = fences[-1].strip()
     try:
-        data = json.loads(raw)
-    except ValueError as exc:
+        data = json.loads(fences[-1].strip())
+    except (ValueError, RecursionError) as exc:
         raise ValueError(f"dream-ops block is not valid JSON: {exc}") from exc
+    if isinstance(data, list):
+        data = {"ops": data}
     if not isinstance(data, dict) or not isinstance(data.get("ops"), list):
         raise ValueError('dream-ops block must be an object with an "ops" list')
     ops: list[dict[str, Any]] = []
@@ -259,7 +272,7 @@ def find_night(state_db: Path, window_hours: float = WINDOW_HOURS) -> tuple[Opti
     """(night, note): the NEWEST dream session, once it has finished.
 
     night = {"session", "text" (the FINAL answer, "" without one), "payload", "hash", "block", "cut_off"}.
-    "block": a dream-ops block was begun in some message. One of an earlier message is not applied: the night
+    "block": some message proposes edits (`proposes_edits`). A block of an earlier message is not applied: the night
     may have dropped it since. Such a night, or one cut off inside the block, does not parse, so it is said
     once and its items come back. "cut_off": the answer ended at the output limit.
     A session still running (no `ended_at`), older than `window_hours` or without numbered entries gives
@@ -303,7 +316,7 @@ def find_night(state_db: Path, window_hours: float = WINDOW_HOURS) -> tuple[Opti
             "where session_id = ? and role = 'assistant' order by id desc", (session_id,)).fetchall()
         text, finish = next(((content, finish) for content, is_final, finish in rows
                              if is_final and not any(x in content for x in HARNESS_INSERTS)), ("", None))
-        block = any("```dream-ops" in (content or "").lower() for content, _, _ in rows)
+        block = any(proposes_edits(content) for content, _, _ in rows)
         return ({"session": session_id, "text": text, "payload": payload, "block": block,
                  "cut_off": finish == "length", "hash": hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]},
                 f"session {str(session_id)[:18]}" if block else
@@ -872,7 +885,7 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
         votes = cast_votes(home, night, ledger, dry_run)
         if votes:
             report["votes"] = votes
-        unanswered = not night["text"] or (night["cut_off"] and not night["block"])
+        unanswered = not night["text"] or night["cut_off"]
         if not night["block"] and not unanswered:
             return report
         before = _handled_before(ledger, night["session"], night["hash"])
@@ -889,7 +902,7 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
             return report
         text, session, block_hash = night["text"], night["session"], night["hash"]
         shown = numbered_entries(night["payload"].get("memory_entries"))
-        if unanswered and not night["block"]:
+        if unanswered:
             _nothing_applied(report, display, "the night ended without a finished answer: no memory edits. A "
                                               "reasoning model may have used up its output limit before the answer: "
                                               "README, «Apply mode»")
