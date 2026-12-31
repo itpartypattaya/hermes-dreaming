@@ -169,25 +169,29 @@ def proposes_edits(text: str) -> bool:
 
 
 def parse_ops_block(text: str) -> list[dict[str, Any]]:
-    """Return the validated ops list from the LAST ```dream-ops fence in `text`; an empty list is "no edits".
+    """Return the validated ops list from the LAST ```dream-ops fence in `text`; an empty list is "no edits", and so is an
+    empty block or {}.
 
     Raises ValueError with a short reason when no block, bad JSON, or a malformed op is found.
     An op is {action, target, n, content, group}; patch/remove name the entry by its number `n`
     (from `memory_entries` the pre-check numbered), add carries `target` + `content`.
     """
     fences = FENCE_RE.findall(text or "")
+    outside = "the model wrote its edits outside a ```dream-ops block: none was applied"
     if not OPEN_RE.search(text or "") and proposes_edits(text):
-        raise ValueError("the model wrote its edits outside a ```dream-ops block: none was applied")
+        raise ValueError(outside)
     if not fences or proposes_edits(FENCE_RE.split(text)[-1]):      # edits after the block: it is outdated
         raise ValueError("the final answer has no complete ```dream-ops block at its end")
     try:
-        data = json.loads(fences[-1].strip())
+        data = json.loads(fences[-1].strip() or "[]")
     except (ValueError, RecursionError) as exc:
         raise ValueError(f"dream-ops block is not valid JSON: {exc}") from exc
-    if isinstance(data, list):
-        data = {"ops": data}
+    if isinstance(data, list) or data == {}:
+        data = {"ops": data or []}
     if not isinstance(data, dict) or not isinstance(data.get("ops"), list):
         raise ValueError('dream-ops block must be an object with an "ops" list')
+    if not data["ops"] and EDIT_RE.search(FENCE_RE.sub("", text)):
+        raise ValueError(outside)
     ops: list[dict[str, Any]] = []
     for i, op in enumerate(data["ops"], 1):
         if not isinstance(op, dict):

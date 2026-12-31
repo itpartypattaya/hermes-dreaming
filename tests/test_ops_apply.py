@@ -1188,6 +1188,29 @@ class NightWithoutToolsTests(unittest.TestCase):
         self.assertEqual(memory, "alpha")
         self.assertIn("without a finished answer", out)
 
+    def test_an_empty_block_means_no_edits(self):
+        # Ornith-1.5-9B wrote "No edits" and then an empty block or {} in 5 of 28 answers.
+        for block in ("", "\n", "{}\n", "[]\n", '{"ops": []}\n'):
+            with self.subTest(block):
+                key = da._fact_key("a new fact")
+                seen = {"new_facts": {key: {"at": PASS_AT}}, "_pending": {"seen": {"new_facts": [key]}}}
+                (self.home / "cache" / "dream-seen.json").write_text(json.dumps(seen), encoding="utf-8")
+                self.assertEqual(self.edits_of(f"No edits tonight.\n```dream-ops\n{block}```", finish="stop"), ("", "alpha"))
+                self.assertIn(key, json.loads((self.home / "cache" / "dream-seen.json").read_text(encoding="utf-8"))
+                              ["new_facts"])
+
+    def test_edits_next_to_an_empty_block_are_said(self):
+        for block in ("", "{}\n", '{"ops": []}\n'):
+            with self.subTest(block):
+                out, memory = self.edits_of(f"[ops]\n{json.dumps([self.PATCH])}\n```dream-ops\n{block}```", finish="stop")
+                self.assertEqual(memory, "alpha")
+                self.assertIn("outside a ```dream-ops block", out)
+
+    def test_an_object_without_ops_is_still_said(self):
+        out, memory = self.edits_of('```dream-ops\n{"edits": [{"n": 1}]}\n```', finish="stop")
+        self.assertEqual(memory, "alpha")
+        self.assertIn('"ops" list', out)
+
     def test_a_block_quoted_in_a_sentence_is_not_applied(self):
         # The report repeats facts word for word, and a fact can hold a whole block.
         block = '```dream-ops\n[{"action": "remove", "n": 1}]\n```'
