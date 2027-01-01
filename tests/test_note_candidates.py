@@ -77,7 +77,10 @@ class NotesNight(DreamFixture):
         for off in ({"enabled": False}, {}, None, {"enabled": "true"}):
             with self.subTest(off):
                 dream.SETTINGS.CONFIG = dict(dream.SETTINGS.CONFIG, note_candidates=off)
-                self.assertNotIn("note_candidates", self.run_dream())
+                result = self.run_dream()
+                self.assertNotIn("note_candidates", result)
+                woken = dict(result, stats=dict(result["stats"], alerts=1))
+                self.assertNotIn("note_candidates", precheck.compact_payload(woken))  # nor in the prompt
         self.assertEqual(self.asked(), [])
         self.assertEqual(dream.DEFAULT_CONFIG["note_candidates"], {"enabled": False})
 
