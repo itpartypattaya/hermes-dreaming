@@ -276,7 +276,8 @@ only: existing jobs remain enabled, and the installer names them. To pause futur
 `hermes cron pause <exact-id>`; this does not cancel an execution already in progress.
 
 To persist a smaller installation, set `"cron": {"expected_roles": ["night", "sweep"]}` in
-`dreaming.json`. The allowed roles are `night`, `extract`, `sweep`; the default is all three, and `[]`
+`dreaming.json`. The allowed roles are `night`, `extract`, `apply`, `sweep`; the default is all four in
+apply mode and three without it, and `[]`
 deliberately expects/creates none. Installer and checker share this policy. Excluding a role does
 not pause an existing job: one that is still active is reported. Invalid config is an error, never
 an instruction to fall back to creating all jobs. No prompt/intent sidecar is needed.
@@ -672,6 +673,84 @@ A quiet night prints `{"wakeAgent": false}` and the agent never starts — the w
 mark what they showed and, with the cloud judge on, send pairs to its providers. To look without consequences,
 use `dream.py --dry-run`.
 
+## Apply mode (ops_apply)
+
+Small local models spend most of the nightly budget on failed `memory` tool calls (a paraphrase as
+`old_text`, a wrong tool name, a budget refusal). Apply mode moves the writing out of the model's hands.
+
+Set `"ops_apply": {"enabled": true}` in `dreaming.json`, then run `install_cron.py --upgrade`: the nightly job gets a
+short prompt of its own (`APPLY_PROMPT`, 3 thousand characters; the usual prompt with the skill is 59 thousand), loses its
+tools (`enabled_toolsets: []`) and the skill, and a `no_agent` job running `dream-apply.py` is added
+(`--apply-schedule`, default `*/15 3-9 * * *` — every 15 minutes through the night, so a slow night that
+ends after 03:15 is still applied; the ledger makes the repeated runs safe). In apply mode the pre-check numbers every
+durable entry in the JSON it hands the night (`memory_entries`: `{n, target, text}`), and the night makes
+no `memory` call. An entry that holds a secret or an instruction keeps its number, but its text is not shown and
+it cannot be edited. The night reports its edits as **proposed** and ends its answer with one fenced block:
+
+    ```dream-ops
+    {"ops": [{"action": "add", "target": "user", "content": "<new entry>"},
+             {"action": "patch", "n": 12, "content": "<complete new entry>", "group": "m"},
+             {"action": "remove", "n": 7, "group": "m"}]}
+    ```
+
+A patch or remove names the entry by its number `n` — never by quoted text, so a non-Latin entry or a
+paraphrase cannot select the wrong one. `dream-apply.py` looks at the **newest** night only, and only
+once it has finished (a session still running has no final answer); an older night with a block is never
+reused. An op applies only while the numbered entry is still exactly the text the night was shown — the
+entry edited or removed since, or a text that appears twice, is skipped and named. The edits of one file go
+in one core call, which checks the size once, so a merge fits into a file that is nearly full; only a remove
+whose patch or add is in the other file waits until that file is written. Ops that
+share a `group` label apply together or not at all (a merge: patch one entry, remove another), and a
+remove without a group is skipped when any add or patch of the block was skipped (a small model
+sometimes forgets `group`). A remove in a block without any add or patch is never applied: nothing took the entry's text over. The script enforces the night caps (6 ops, 3 adds) and each file's char
+limit, and sends each batch through the core `memory` tool, all or nothing — the same caller path a model tool
+call takes, so scanning, write approval and locking still apply. The result (saved, waiting for
+approval, skipped) is printed whenever there was a block, through the apply job's delivery — the same
+place the night's report goes, unless that is `origin` (then name the chat with `--deliver`) — without the JSON block; nothing is printed when the night proposed no edits. Edits
+written outside the block are said and not applied, nor is a block with other edits after it: they cannot be told from a draft or from a text the answer only quotes. A
+block is applied once: the session id and the block's hash are kept in the report's `ledger`, a block
+whose JSON could not be read included (its error is printed once, not every 15 minutes). Apply mode needs Hermes 0.22 or newer. The ledger is written
+before the first edit, so a run cut off half way is reported, not repeated. A skipped item
+does not stay on the night's cooldown: a skipped add or patch clears the keys of the new facts, promotions and
+conflicts the night showed (`seen._pending`; the op does not say which fact it came from), so the next
+night shows them again. Facts the night voted on (`fact_feedback`) stay on cooldown, and an edit that had
+nothing to change counts as handled. `cache/dream-apply.json` is written with mode 0600 and holds no entry text — action,
+number and result only (the text goes to stdout); the forget sweep still cleans an older report that
+carried text. With `ops_apply.enabled` not true the script exits 0 and does nothing.
+`--dry-run` plans and reports without writing; `--from-text FILE` takes the night's answer from a file
+(`--entries FILE` for its numbered entries); `--window-hours` / `ops_apply.window_hours` (default 36)
+bound how old the newest night may be.
+
+**What the night did with its other tools.** The votes on facts are cast by `dream-apply.py`: a fact rejected as wrong
+(`trust_feedback`) and one people said again (`confirm`) come from the pass with a ready `fact_feedback` call, and the
+script makes it through the memory provider, once a night. They do not depend on the model's answer; after a night with none
+they wait, because the next one is offered them again. A vote needs the version of the text it is about (holographic
+keeps it): a fact changed since is left out. The script prints how many. `confirm_ask` stays
+a question of the report. Two things need the usual mode: keywords for facts (`keywords.enabled`) are not given, and an
+outdated fact is not updated in the fact store when its memory entry is (`fact_store change`).
+
+**Keep reasoning on.** Seven invented cases, each with and without the cron instructions and asked once, went right 14 times of
+14 with reasoning on a 9B model and 5 times of 14 without (edits outside the block, a patch and a remove of the same entry). `reasoning_effort` is not
+the only switch. A custom provider whose `extra_body` holds `chat_template_kwargs: {enable_thinking: false}` turns reasoning
+off whatever the effort says. To keep that for everything else, give the night a provider entry of its own and
+name it on the job, `hermes cron edit <job id> --model <model> --provider <entry> --reasoning-effort medium`; the installer keeps that. If both entries have the same
+`base_url`, Hermes 1.1.2 also gives the new one every `extra_body` key of the other that it does not set itself: write out
+`chat_template_kwargs: {enable_thinking: true}`, and `max_tokens` if the other entry has one.
+
+**Reasoning models and the output limit.** The thoughts count towards the model's output limit. A 9B model needed 14
+thousand tokens for a night over 18 entries: with a limit of 8192 it was cut off before its answer. Hermes asks again
+with a higher limit up to three times, but a cap set in the model server stays. Allow at least 24000 output tokens there and in the
+provider's `extra_body`, if it sets `max_tokens`. A lower reasoning effort helps only with a model that knows levels. A night that ended without a finished answer is printed once, makes no memory edits, and its items come
+back the next night.
+
+The switch: while `ops_apply` is enabled an explicit `cron.expected_roles` list (e.g. the example's
+`["night", "extract", "sweep"]`) gets `apply` added, so the apply job exists to consume the block; `[]`
+still expects no jobs at all. Turning apply mode off: remove the key or set `enabled: false`; the next
+installer run gives the nightly job its usual prompt, tools and skill back and flags a still-running apply job as
+excluded from `expected_roles`. The role name is `apply`. Everything else in `dreaming.json` is unchanged.
+A night job with a prompt of your own, or with other tools than `["memory"]`, is not switched on: it stays as it is and is
+named. Switching off gives back the usual prompt and skill and keeps your own tools.
+
 ## Configuration
 
 `~/.hermes/dreaming.json` (or `$DREAM_CONFIG`); see `skills/dreaming/examples/dreaming.example.json`. The example
@@ -696,6 +775,7 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
 | `fact_source`, `fact_store_path`, `fact_table`, `fact_columns` | where candidate facts come from (above). Env: `DREAM_FACT_SOURCE`, `DREAM_FACT_STORE`. With holographic leave `fact_store_path` out: a store other than the one it writes to is only reviewed — no confirmation, trust vote, keywords, change or extraction |
 | `extra_fact_sources` | more fact stores read beside the main one, read-only, their facts labelled `<label>#<id>` — see [Extra fact sources](#extra-fact-sources). Absent: nothing changes |
 | `durable_memory_paths` | files that already are memory (dedupe targets); default `memories/MEMORY.md` and `memories/USER.md` |
+| `ops_apply.enabled`, `ops_apply.window_hours` | apply mode: the night writes a `dream-ops` JSON block and `dream-apply.py` (no_agent job) applies it instead of `memory` tool calls, and casts the night's votes on facts; default off, window 36 h — README, «Apply mode» |
 | `memory_char_limits` | char limits of MEMORY.md / USER.md. **Leave it out** and the limits are read from Hermes' own `memory.memory_char_limit` / `user_char_limit`; the example's numbers are the core defaults and will misreport an install that raised them |
 | `pending.dir`, `pending.alert_min`, `pending.alert_days` | the approval queue (`pending/memory`): when ≥`alert_min` (5) writes have waited longer than `alert_days` (7), one alert is raised |
 | `pinned_markers` | entries with these markers are never asked about (default `📌` and `[pinned]`) |
@@ -713,9 +793,9 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
 | `precheck.actionable_keys` | the counters that wake the agent: `new_facts_reviewed`, `promotions`, `fact_decays`, `md_decays`, `conflicts`, `quarantined`, `alerts`, `duplicate_pairs_published` |
 | `corroboration.memory_mb` | what one nightly pass may keep of what it read from the window's messages, in MiB (default 256, at least 1; an estimate on the high side). Past it the parts cheapest to read again are let go and read again when a fact needs them — a slower night, the same decisions. Lower it on a small machine; raise it if a large window makes the night slow — `references/scoring.md`, "Each message is read once a pass" |
 | `extract.*` | extraction chunking: `max_messages` 200, `max_chars` 40000, `min_messages` 15, `backfill_days` 60, `message_chars` 400, `existing_facts_cap` 80, `max_retries` 3 |
-| `cron.expected_roles` | which jobs the installers create and expect: `night`, `extract`, `sweep` (default all three) — see [Install](#install) |
+| `cron.expected_roles` | which jobs the installers create and expect: `night`, `extract`, `sweep` (default all three; `apply` is added while `ops_apply` is enabled) — see [Install](#install) |
 | `diary.heading`, `diary.keep_sections`, `diary.path` | diary header (`## Dream`), rotation (90 sections) and where it lives (`memories/DREAMS.md`) |
-| `state` | paths of the state files in `cache/`: `asked`, `rejected`, `seen`, `snapshot`, `proposals`, `forget_sweep`, `diary_index`, `judge_cache`, `judge_journal`, `judge_health`, `judge_manifest`; leave them alone unless you must |
+| `state` | paths of the state files in `cache/`: `asked`, `rejected`, `seen`, `snapshot`, `proposals`, `apply` (apply gate report + ledger), `forget_sweep`, `diary_index`, `judge_cache`, `judge_journal`, `judge_health`, `judge_manifest`; leave them alone unless you must |
 | `memory_loss_alert_fraction` | loss-guard threshold (0.25; above 0, at most 1) — applied to the share of lost entries **and** of lost characters |
 | `gates.promotion_cooldown_days` | rest for a promotion already shown (3 days); without it a candidate the agent could not write came back every night |
 | `duplicates.enabled`, `.min_containment`, `.per_night`, `.question_cooldown_days`, `.max_pair_checks`, `.max_chars` | the "merge?" questions (holographic ≥ 0.19.0, on by default): the share of the shorter fact's words the other must hold (0.7), questions a night (1), rest of an asked pair (180 days), the night's budget of pair checks (200 000; past it the search is skipped with one alert), facts longer than this (2000) take no part — `references/scoring.md`, "Duplicates across the store" |

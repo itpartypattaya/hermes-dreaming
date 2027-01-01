@@ -247,7 +247,9 @@ DEFAULT_CONFIG = {
               "judge_manifest": "cache/dream-judge-export-manifest.json",
               # The "merge?" proposals of 3.4.0 (`D-17`): the texts and versions the human was shown, their
               # status, the number counter (kept in the seen state too: a number is never given twice).
-              "proposals": "cache/dream-proposals.json"},
+              "proposals": "cache/dream-proposals.json",
+              # The apply gate's report and ledger of applied blocks (dream-apply.py): labels of entries, no entries.
+              "apply": "cache/dream-apply.json"},
     "precheck": {"max_content": 300,
                  "actionable_keys": ["new_facts_reviewed", "promotions", "fact_decays",
                                      "md_decays", "conflicts", "quarantined", "alerts",
@@ -8433,6 +8435,7 @@ def forget_sweep(db=None, home=None):
     new = sorted(str(i) for i in tombstones if str(i) not in done)
     summary = {"tombstones": len(tombstones), "swept": len(new), "payload": 0, "rejected": 0, "seen": 0,
                "proposals": 0, "judge": 0, "snapshot": 0, "diary_lines": 0, "cron_logs": 0, "corrupt_copies": 0,
+               "apply": 0,
                "errors": store_errors}
     summary["leftovers"] = _sweep_leftovers(home, store_errors)  # whether or not anything was forgotten
     if not tombstones:
@@ -8452,6 +8455,7 @@ def forget_sweep(db=None, home=None):
     summary["rejected"] = _sweep_rejected(ids, fingerprints)
     summary["seen"] = _sweep_seen(ids, fingerprints, hashes=_preview_set(index))
     summary["proposals"] = _sweep_proposals(ids, fingerprints)
+    summary["apply"] = _sweep_apply(ids, fingerprints, hashes=_preview_set(index))
     summary["judge"] = _sweep_judge(ids, _preview_set(index))
     summary["snapshot"] = _sweep_snapshot(_preview_set(index))
     summary["diary_lines"] = _sweep_diary(home, ids, index, summary["errors"])
@@ -8561,6 +8565,37 @@ def _sweep_proposals(ids, fingerprints):
     return len(gone)
 
 
+def _sweep_apply(ids, fingerprints, hashes=frozenset()):
+    """The apply gate's report (cache/dream-apply.json): lines that carry a forgotten fact go — the
+    entries themselves stay in MEMORY.md / USER.md, which are the person's. How many strings went."""
+    path = _state_default("DREAM_APPLY_STATE", "apply")
+    data = _load_state_file(path)
+    if not isinstance(data, dict) or not data:
+        return 0
+    gone = [0]
+
+    def walk(node):
+        if isinstance(node, dict):
+            for k in [k for k in node if isinstance(node[k], str) and _carries_forgotten(node[k], hashes)]:
+                node.pop(k)
+                gone[0] += 1
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            keep = [x for x in node if not (isinstance(x, str) and _carries_forgotten(x, hashes))]
+            if len(keep) != len(node):
+                gone[0] += len(node) - len(keep)
+                node[:] = keep
+            for x in keep:
+                if isinstance(x, (dict, list)):
+                    walk(x)
+
+    walk(data)
+    if gone[0]:
+        _write_private(path, json.dumps(data, ensure_ascii=False, indent=1))
+    return gone[0]
+
+
 def _sweep_judge(ids, hashes=frozenset()):
     """Forgotten facts out of the cloud judge's files, read here without the judge (it may be off): their verdicts
     in the cache, their pairs in the journal (and their ids in its night records), their rows in a review manifest;
@@ -8667,6 +8702,7 @@ def _state_files(home):
                         _state_default("DREAM_DIARY_INDEX", "diary_index"),
                         _state_default("DREAM_FORGET_STATE", "forget_sweep"),
                         _state_default("DREAM_ASKED_STATE", "asked"),
+                        _state_default("DREAM_APPLY_STATE", "apply"),
                         _state_default("DREAM_SNAPSHOT_STATE", "snapshot"),
                         proposals_path(),
                         *judge_files(),

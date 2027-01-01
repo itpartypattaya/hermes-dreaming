@@ -6,6 +6,9 @@
   "_comment_cron": "Expected cron roles for install/check. Excluded roles are not created; this never pauses existing jobs. [] deliberately expects no jobs.",
   "cron": {"expected_roles": ["night", "extract", "sweep"]},
 
+  "_comment_ops_apply": "Apply mode for small local models: the pre-check numbers the durable entries (memory_entries) and the night runs on a short prompt of its own, without tools: it writes one fenced dream-ops JSON block naming entries by number, instead of memory tool calls; the installer adds a no_agent job (dream-apply.py) that applies each block once, after the night. While enabled, an explicit cron.expected_roles list gets apply added. Off: everything as before.",
+  "ops_apply": {"enabled": false, "window_hours": 36},
+
   "trusted_chat_ids": ["-1001234567890"],
   "trust_private_chats": true,
   "trust_sessions_without_chat": true,
@@ -71,7 +74,8 @@
             "rejected": "cache/dream-rejected.json",
             "seen": "cache/dream-seen.json",
             "snapshot": "cache/dream-snapshot.json",
-            "proposals": "cache/dream-proposals.json"},
+            "proposals": "cache/dream-proposals.json",
+            "apply": "cache/dream-apply.json"},
 
   "precheck": {"max_content": 300,
                "memory_full_pct": 85,

@@ -23,8 +23,10 @@ facts; dream.py writes it with mode 0600).
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -138,6 +140,60 @@ DEFAULT_MEMORY_FULL_PCT = 85
 # job hanging until the scheduler's own script timeout (Hermes: 1 h by default)
 # — that ends in a raw scheduler alert instead of the one-line `dream_error`.
 DEFAULT_TIMEOUT_SEC = 600
+
+# Apply mode (ops_apply): the night names an entry by its NUMBER in this list instead of quoting text
+# (text anchors matched the wrong entry in other scripts), and dream-apply.py applies an op only while
+# that entry is still exactly the text shown here. The numbering is the core's §-entries, in file order.
+ENTRY_DELIMITER = "\n§\n"
+LEADING_DELIMITER_RE = re.compile("^[\\s\ufeff]*§[ \t]*\r?\n")
+MEMORY_FILES = (("memory", "MEMORY.md"), ("user", "USER.md"))
+# What the night's tools were for: dream-apply.py casts the votes, nobody gives keywords in this mode.
+LEFT_OUT = ("trust_feedback", "confirm", "keywords_needed")
+HIDDEN = "holds a secret or an instruction and is not shown: do not edit it"
+
+
+def ops_apply_enabled(home=None):
+    """`ops_apply.enabled` of dreaming.json — the same switch install_cron.py reads."""
+    path = os.environ.get("DREAM_CONFIG") or str((home or HOME) / "dreaming.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return False
+    section = data.get("ops_apply") if isinstance(data, dict) else None
+    return isinstance(section, dict) and section.get("enabled") is True
+
+
+def numbered_entries(home=None):
+    """[{n, target, text}] — every durable memory entry, MEMORY.md then USER.md, split as the core does.
+    This list goes into the job's prompt, and from there into state.db and the cron log: an entry that
+    dream.py's own filter holds back keeps its number but not its text, so no op can touch it."""
+    spec = importlib.util.spec_from_file_location("_dream_for_precheck", str(DREAM))
+    dream = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = dream
+    spec.loader.exec_module(dream)
+    base = Path(home or HOME)
+    out = []
+    for target, name in MEMORY_FILES:
+        try:
+            raw = (base / "memories" / name).read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError):
+            continue
+        raw = LEADING_DELIMITER_RE.sub("", raw, count=1)
+        for entry in raw.split(ENTRY_DELIMITER):
+            entry = entry.strip()
+            if entry:
+                out.append({"n": len(out) + 1, "target": target,
+                            **({"hidden": HIDDEN} if dream.classify_unsafe(entry) else {"text": entry})})
+    return out
+
+
+def without_tool_talk(node):
+    """The payload without its hints on how to call the memory tool: a night without tools gets none."""
+    if isinstance(node, dict):
+        return {k: without_tool_talk(v) for k, v in node.items()
+                if k != "old_text" and not (k == "note" and "old_text" in str(v))}
+    return [without_tool_talk(x) for x in node] if isinstance(node, list) else node
 
 
 def _precheck_config():
@@ -313,6 +369,10 @@ def main():
 
     try:
         compact = compact_payload(data, actionable, max_content, full_pct)
+        if compact is not None and ops_apply_enabled(HOME):
+            # Apply mode: hand the night the numbered entries so its ops can name one by number.
+            compact = without_tool_talk({k: v for k, v in compact.items() if k not in LEFT_OUT})
+            compact["memory_entries"] = numbered_entries(HOME)
     except Exception as exc:  # noqa: BLE001 — a broken payload is a reason, not a traceback
         print(f"[dream-precheck] payload: {exc!r}", file=sys.stderr)
         print(json.dumps({"dream_error": f"payload {type(exc).__name__}: {exc}"[:300]},

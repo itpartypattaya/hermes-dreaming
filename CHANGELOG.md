@@ -3,6 +3,41 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## Unreleased
+
+### Added
+- **Apply mode (`ops_apply`), for small local models.** The night spent most of its budget on `memory` tool
+  calls that failed — a paraphrase as `old_text`, a missing tool, a budget refusal — and ran 11 nights on a
+  local 9B model with tool errors in every one of them. With `"ops_apply": {"enabled": true}` in `dreaming.json`
+  the pre-check numbers every durable entry in the JSON it hands the night (`memory_entries`: `{n, target,
+  text}`; an entry that holds a secret or an instruction keeps its number, its text is not shown), the installer gives the nightly job a short prompt of its own (`APPLY_PROMPT`; edits reported
+  as **proposed**; one fenced `dream-ops` block), no tools and no skill, and a `no_agent` job `dream-apply.py` (new, default
+  `*/15 3-9 * * *` — every 15 minutes through the night, so a slow night that ends after 03:15 is still
+  applied) runs it. Each op names an entry by its number (`n`) or adds a new one; an
+  op applies only while that entry is still exactly the text the night was shown — text anchors and their
+  word-overlap match are gone, so any script works and an entry edited in between is skipped, not clobbered.
+  Ops that share a `group` label apply together or not at all (a merge: patch one entry, remove another);
+  the edits of one file go in one core call, so a merge fits into a file that is nearly full, and only a remove
+  whose patch or add is in the other file waits for it; a remove without a group is skipped when any add or
+  patch of the block was skipped. Only the newest night is looked at, only once it has finished, and a block
+  is applied once (session id + block hash in the report's `ledger`; a block whose JSON could not be read
+  goes in too, so its error prints once). The result (saved, waiting for approval, skipped) is printed
+  through the apply job's delivery — the same place the night's report goes — and a skipped item is
+  released from the night's cooldown (a skipped add or patch releases the new facts, promotions and conflicts of
+  `seen._pending`; facts the night voted on stay on cooldown) so it comes back. The script exits 0 when `ops_apply.enabled` is not true;
+  while it is true an explicit `cron.expected_roles` list gets `apply` added (the example config's
+  night/extract/sweep now creates the apply job; `[]` still expects none). `cache/dream-apply.json` is
+  written 0600 and holds no entry text (action, number and result only; the text goes to stdout) — the
+  forget sweep still cleans an older report that carried text. The installer, the pre-check and
+  dream-apply.py all read the switch from the same config (`$DREAM_CONFIG` or `$HERMES_HOME/dreaming.json`);
+  the core interpreter lookup also covers Windows and the container venv. The night's votes on facts
+  (`trust_feedback`, `confirm`) are cast by dream-apply.py through the memory provider, once a night; keywords and
+  `fact_store change` need the usual mode. A night that ended without a finished answer, a reasoning model out of
+  output tokens for one, is printed once and its items come back. Edits written outside the block, or after
+  it, are said and nothing is applied; an empty block means no edits; a remove without any add or patch in the block is skipped; the apply job is created with the night job's delivery; an answer cut off at the output limit is not applied, whatever it held. Switching the mode off gives the nightly job its prompt,
+  tools and skill back; a night job with a prompt or tools of one's own is not switched on, and is named. Off by default: with the key
+  absent or `enabled: false` nothing changes.
+
 ## 3.17.10 — 2027-01-01
 
 The copy of the credential screen is holographic 0.62.1's (`cda34e5`; 0.61.1's before). No new setting, no change of prompts, gates or

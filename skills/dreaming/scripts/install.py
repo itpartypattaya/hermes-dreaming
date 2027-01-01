@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
-GATES = ("dream-precheck.py", "dream-extract-precheck.py", "dream-forget-sweep.py")
+GATES = ("dream-precheck.py", "dream-extract-precheck.py", "dream-forget-sweep.py", "dream-apply.py")
 # Gates of jobs that load the skill (the forget sweep is a no_agent job: no skill, no model).
 SKILL_GATES = ("dream-precheck.py", "dream-extract-precheck.py")
 EXAMPLE = SKILL_DIR / "examples" / "dreaming.example.json"
@@ -417,8 +417,11 @@ def check_jobs(home, check_only, r):
                 r.bad(f"{label}: outdated stock prompt — run install_cron.py to synchronize")
             elif status == "custom":
                 r.warn(f"{label}: custom/unknown prompt — preserved; review and migrate manually")
+            if ic.tools_problem(job):
+                r.warn(ic.tools_problem(job))
             if bound:
-                r.ok(f"{label} loads {expected}" + ("; prompt current" if status == "current" else ""))
+                loads = f"loads {expected}" if expected in ic.job_skills(job) else "runs without a skill (apply mode)"
+                r.ok(f"{label} {loads}" + ("; prompt current" if status == "current" else ""))
             else:
                 r.bad(f"{label} has a stale skill binding; this install provides {expected} — run install_cron.py --rebind")
 

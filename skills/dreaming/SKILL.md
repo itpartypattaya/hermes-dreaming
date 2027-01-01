@@ -68,6 +68,7 @@ in each of them (`references/scoring.md`, "Every language").
   `--list` shows what is muted and how old; `--undo <id>` lifts a mistake. A "merge?" question (step 7e):
   `--not-duplicates D-17` (the human said they are different), `--stale D-17` (the merge answered
   `changed_since`), `--undo D-17`.
+- **Apply mode (opt-in):** with `"ops_apply": {"enabled": true}` in `dreaming.json` the nightly job runs on a short prompt of its own, without tools and without this skill: it writes its edits into one fenced `dream-ops` JSON block and the `no_agent` gate `dream-apply.py` (installed next to the other gates, after the night) applies them. See «Apply mode» below.
 - **Clean the copies of forgotten facts now** (every pass does it first anyway):
   `python3 "${HERMES_SKILL_DIR}/scripts/dream.py" --forget-sweep`; between nights the `no_agent` gate
   `dream-forget-sweep.py` (installed next to the other gates) does the same without the model.
@@ -414,6 +415,44 @@ in each of them (`references/scoring.md`, "Every language").
    questions that need the human's answer, one line "won't ask again" for anything rejected by
    their answer. No scores, themes, empty sections, `fact_id`s, JSON or paths. Do not call an entry
    `pending` when `memory.write_approval=false`.
+
+## Apply mode (ops_apply)
+
+Small local models spend most of the nightly budget on failed `memory` tool calls. With
+`"ops_apply": {"enabled": true}` in `dreaming.json` the installer gives the nightly job a short prompt
+(`APPLY_PROMPT`), no tools and no skill, and creates a third job, the `no_agent` gate `dream-apply.py` (`--apply-schedule`, default
+`*/15 3-9 * * *` — every 15 minutes through the night, so a slow night that ends after 03:15 is still
+applied). The pre-check numbers every durable entry in the JSON it hands over
+(`memory_entries`: `{n, target, text}` — the same entries as the memory block of the system prompt), and
+the night ends its answer with one fenced block naming entries by that number:
+
+    ```dream-ops
+    {"ops": [{"action": "add", "target": "user", "content": "<new entry>"},
+             {"action": "patch", "n": 12, "content": "<complete new entry>", "group": "m"},
+             {"action": "remove", "n": 7, "group": "m"}]}
+    ```
+
+The model makes no `memory` call and reports its edits as **proposed**. `dream-apply.py` looks at the
+newest night only, once it has finished (a session still running has no final answer), takes the numbered
+entries from that night's prompt, and applies a patch/remove only while the numbered entry is still
+exactly the text the night was shown — an entry edited or removed since, or a text that appears twice, is
+skipped and named. The edits of one file go in one call (the core checks the size per call, so a merge fits
+into a file that is nearly full); only a remove whose patch or add is in the other file waits for it. Ops that share a `group` label apply together or not at all (a merge: patch
+one entry, remove another), and a remove without a group is skipped when any add or patch of the block
+was skipped (a small model sometimes forgets `group`), as is any remove of a block without an add or a patch. It enforces the night caps (6 ops, 3 adds) and
+the store char limit, applies each batch through the core `memory` tool, all or nothing (the same path a model
+tool call takes, so scanning, write-approval and locking still apply), and prints the result (saved,
+waiting for approval, skipped) through the apply job's delivery — the same place the night's report goes —
+without the JSON block. Edits written outside the block, or after it, are said and
+nothing is applied. A block is applied once: the session id and the block hash are kept in
+`cache/dream-apply.json` (0600, no entry text — action, number and result only), a block whose JSON could
+not be read included, so its error prints once. A skipped add or patch releases the new facts, promotions
+and conflicts the night showed from their cooldown (`seen._pending`), so the next night shows them again;
+facts the night voted on stay on cooldown, and an edit that had nothing to change counts as handled. Switch off: the script exits 0
+and does nothing. `--dry-run` reports without changing anything; `--from-text FILE` takes the night's
+answer from a file (`--entries FILE` for its numbered entries). The script also casts the votes of steps 7a and 7d
+(`trust_feedback`, `confirm`), once a night; keywords (7b) and `fact_store change` need the usual mode. A night
+without a finished answer (a reasoning model out of output tokens) is said once and makes no memory edits. Details: README, «Apply mode».
 
 ## Pitfalls
 
