@@ -3,7 +3,7 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
-## Unreleased
+## 3.19.0 — 2027-01-02
 
 ### Added
 - **The report can say how many pitfalls wait to become notes** (`"note_candidates": {"enabled": true}`, off by default; needs
