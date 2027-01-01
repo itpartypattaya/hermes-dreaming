@@ -3,6 +3,33 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## Unreleased
+
+Found by the review of 3.17.6–3.17.8; all of it is older than those releases. No new setting, no change of prompts or gates.
+
+### Security
+- **"Forget it" reaches the unfinished files of a killed run.** A state file or the diary is written as `<file>.<pid>.tmp` and renamed. A
+  pass killed in between (the gate's timeout, no memory, power) left that file for good with the facts' text in it, and the forget sweep
+  reported success without looking there. A terminal closed on `--dry-run` left a `dream-dry-*` folder with copies of the reject list and the
+  merge questions in the system's temporary folder. Every sweep removes both now, whether or not anything was forgotten: when the process
+  that wrote them is gone, or after an hour (a process number may be in use again). Files of a process still at work are left alone. The gate
+  says how many it removed.
+
+### Fixed
+- **A `jsonl` fact source that cannot be read no longer ends the night.** A file cut off in the middle of a Cyrillic letter, or not in
+  UTF-8, gave a traceback. A cut-off last line is skipped with a warning now; a file in another encoding, damaged in the middle, that cannot
+  be opened, or without one readable line is an unreadable store, as a broken SQLite file is: no facts tonight, an alert that says so, and the
+  memory files are looked after as usual. A file without one JSON line used to be taken for an empty store in silence.
+- **On Windows an answer given while the pass works is no longer lost.** The lock on the dream's state did nothing there: a rejection or
+  "these are different" recorded between the pass's read and its write was reported as saved, and the pass wrote the old file over it.
+- The gates start the pass without an open standard input.
+
+### Documentation
+- `SKILL.md` names the core the plugin is checked against: 1.1.2. The example config uses an invented thread number.
+
+### Tests
+- The whole suite runs against holographic 0.62.0 (its credential screen is the one of 0.61.1, so the copy here stays).
+
 ## 3.17.8 — 2026-12-28
 
 The copy of the credential screen is holographic 0.61.1's (`ee24e8a`; 0.59.10's before). One pattern differs. No new setting, no change of

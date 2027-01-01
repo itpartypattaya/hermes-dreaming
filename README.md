@@ -354,7 +354,7 @@ The dream consolidates *candidate* facts; where they come from is `fact_source` 
 |---|---|---|---|
 | `holographic` (default) | the Hermes holographic provider's SQLite store (`memory_store.db`, or `plugins.hermes-memory-store.db_path`) | ✅ via `fact_store` | enable with `memory.provider: holographic`; use **0.8.0 or later** — 0.2.0–0.7.x refuse every `fact_store` write from a cron job, so extraction and keywords store nothing (`install.py --check` warns). ⚠️ It **left the Hermes core on 2026-10-11** (Hermes v0.21.7): `hermes update` installs the plugin [itpartypattaya/hermes-plugin-holographic](https://github.com/itpartypattaya/hermes-plugin-holographic) from the catalog in its place. The catalog entry may pin an older release than the newest one — `install.py --check` names the version you have; if that install failed and memory went off, see the plugin's README, "Memory went off after `hermes update`". With holographic `scope: user / chat / thread` the facts live in per-user / per-chat files the dream does not read by default and a cron job stores nothing — the report says so; see [One database per chat](#one-database-per-chat). Nothing else about this skill changes |
 | `sqlite` | any SQLite table: `fact_store_path`, `fact_table`, `fact_columns` | — | for your own export; opened read-only |
-| `jsonl` | one JSON object per line: `fact_store_path`, `fact_columns` | — | the simplest export format |
+| `jsonl` | one JSON object per line, UTF-8: `fact_store_path`, `fact_columns` | — | the simplest export format. A line that is not JSON, or a last line cut off, is skipped with a warning; a file in another encoding, or without one readable line, is reported as unreadable — never taken for an empty store |
 | `none` | no fact store | — | the memory files alone: "still relevant?", fill level, loss guard |
 
 `fact_columns` maps your names onto `id` and `content` (required) and `created_at`, `updated_at`
@@ -778,7 +778,9 @@ variables of your terminal as a reminder. The judge's keys also have to be named
   in `~/.hermes/cron/output/` that mention it, by its id or its verbatim text. The set-aside `*.corrupt-*` copies
   cannot be parsed, and a write cut short may have cut the fact's text anywhere, so the first sweep after a
   `forget` deletes all of them; later sweeps delete a copy that mentions a forgotten fact. A copy it cannot delete
-  is an error: the gate fails and the next run deletes it. Nothing else.
+  is an error: the gate fails and the next run deletes it. It also deletes what a killed run left behind — an
+  unfinished `<file>.<pid>.tmp` beside a state file or the diary, the `dream-dry-*` folder of a dry run in the system's
+  temporary folder — once its process is gone, or after an hour. Nothing else.
   A text forgotten and then stored again belongs to its new fact: that one is seen as any other, while the copies under
   the forgotten id still go.
 - **The agent writes** memory entries through the `memory` tool (at most 6 changes a night, of them at

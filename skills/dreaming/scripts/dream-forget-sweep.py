@@ -8,7 +8,7 @@ diary and its archive, the dream cron jobs' logs) before it runs; this gate does
 
 Install: copy this file to `$HERMES_HOME/scripts/` (Hermes cron requires scripts to live there) and add a
 `no_agent` cron job with `"script": "dream-forget-sweep.py"`, e.g. every 15 minutes. Contract (no_agent job):
-nothing to do → empty stdout (no message); something cleaned → one line saying what; a failure → exit 1 with
+nothing to do → empty stdout (no message); something cleaned → a line saying what; a failure → exit 1 with
 the reason on stderr. Every run looks for every tombstone again, so a copy written back later is cleaned too.
 """
 
@@ -53,7 +53,7 @@ def main():
     home = _hermes_home()
     try:
         proc = subprocess.run([sys.executable, str(find_dream(home)), "--hermes-home", str(home), "--forget-sweep"],
-                              capture_output=True, text=True, timeout=120)
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
         summary = json.loads((proc.stdout or "").strip().splitlines()[-1]) if proc.stdout.strip() else {}
     except Exception as exc:  # noqa: BLE001
         print(f"[dream-forget-sweep] {type(exc).__name__}: {exc}", file=sys.stderr)
@@ -72,6 +72,8 @@ def main():
              if summary.get(k)]
     if parts:
         print(f"🧹 Forgotten facts cleaned from the dream's copies: {', '.join(parts)}.")
+    if summary.get("leftovers"):
+        print(f"🧹 Unfinished files of interrupted dream runs removed: {summary['leftovers']}.")
     return 0
 
 

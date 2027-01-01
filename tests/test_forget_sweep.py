@@ -37,7 +37,7 @@ FORGOTTEN_OLD = ("Виктор хранит запасной ключ от ве�
 FORGOTTEN_NEW = "Ольга не любит острую еду и всегда просит без перца в кафе"
 
 
-class ForgetSweep(unittest.TestCase):
+class SweepFixture(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = Path(self.tmp.name)
@@ -119,6 +119,17 @@ class ForgetSweep(unittest.TestCase):
             'prompt {"promotions":[{"fact_id":1,"content":"…"}]}', encoding="utf-8")
         self.path("cron/output/job-other/2026-10-01.md").write_text('{"fact_id": 2}', encoding="utf-8")
 
+    def _no_trace_of(self, text):
+        """No file left under the home holds any 20-character piece of `text`."""
+        pieces = {text[i:i + 20] for i in range(0, len(text) - 20, 5)}
+        for p in self.home.rglob("*"):
+            if p.is_file() and p.suffix != ".db":
+                body = p.read_text(encoding="utf-8", errors="replace")
+                found = [piece for piece in pieces if piece in body]
+                self.assertEqual(found, [], f"{p.relative_to(self.home)} still holds the forgotten fact")
+
+
+class ForgetSweep(SweepFixture):
     def test_a_jobs_file_that_cannot_be_read_is_an_error_not_a_clean_sweep(self):
         """3.3.2 (A3): a broken `cron/jobs.json` read as "no dream jobs" — the logs were never looked at, a forgotten
         fact stayed in them, and the sweep reported success. It is an error now; the next sweep after the file is
@@ -144,15 +155,6 @@ class ForgetSweep(unittest.TestCase):
         self.path("cron/jobs.json").unlink()
         self.forget(2)
         self.assertEqual(dream.forget_sweep(db=str(self.db))["errors"], [])
-
-    def _no_trace_of(self, text):
-        """No file left under the home holds any 20-character piece of `text`."""
-        pieces = {text[i:i + 20] for i in range(0, len(text) - 20, 5)}
-        for p in self.home.rglob("*"):
-            if p.is_file() and p.suffix != ".db":
-                body = p.read_text(encoding="utf-8", errors="replace")
-                found = [piece for piece in pieces if piece in body]
-                self.assertEqual(found, [], f"{p.relative_to(self.home)} still holds the forgotten fact")
 
     def test_set_aside_copies_lose_a_forgotten_fact_even_cut_mid_text(self):
         """Codex review of the 2.9.9 changes: a broken state file is moved aside whole to `<file>.corrupt-<time>`,
@@ -375,30 +377,44 @@ class ForgetSweep(unittest.TestCase):
         self.assertEqual(json.loads(cli.stdout)["swept"], 0)
 
     def test_gate_does_not_wait_for_a_running_pass(self):
-        try:
-            import fcntl
-        except ImportError:
-            self.skipTest("POSIX locks only")
         env = dict(os.environ, HERMES_HOME=str(self.home), DREAM_SCRIPT=str(ROOT / "scripts" / "dream.py"),
                    DREAM_FACT_STORE=str(self.db), DREAM_FACT_SOURCE="holographic")
         self.seed_copies()
         self.forget(2)
-        lock = self.home / "cache" / "dream-state.lock"
-        lock.parent.mkdir(parents=True, exist_ok=True)
-        with open(lock, "a") as held:
-            fcntl.flock(held, fcntl.LOCK_EX)
+        with dream._sweep_lock(str(self.home)) as held:
+            self.assertTrue(held)
             gate = subprocess.run([sys.executable, str(ROOT / "scripts" / "dream-forget-sweep.py")], env=env,
                                   capture_output=True, text=True, encoding="utf-8", timeout=60)
             cli = subprocess.run([sys.executable, str(ROOT / "scripts" / "dream.py"), "--hermes-home",
                                   str(self.home), "--forget-sweep"], env=env, capture_output=True, text=True,
                                  encoding="utf-8", timeout=60)
-            fcntl.flock(held, fcntl.LOCK_UN)
         self.assertEqual((gate.returncode, gate.stdout), (0, ""), gate.stderr)
         self.assertIn("skipped", json.loads(cli.stdout))
         self.assertIn(FORGOTTEN_OLD[:20], (self.home / "cache" / "dream.json").read_text(encoding="utf-8"))
         later = subprocess.run([sys.executable, str(ROOT / "scripts" / "dream-forget-sweep.py")], env=env,
                                capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertIn("Forgotten facts cleaned", later.stdout)
+
+    def test_a_rejection_given_while_the_pass_works_is_not_lost(self):
+        """Review of 2027-01-01: Windows had no state lock. An answer recorded between a pass's read of a state file
+        and its write was said to be saved, and the pass wrote the old file over it."""
+        fp = dream._fact_fingerprint
+        path = self.path("cache/dream-rejected.json")
+        path.write_text(json.dumps({fp(KEPT): {"fact_id": "1", "content": KEPT}}, ensure_ascii=False), encoding="utf-8")
+        with dream._sweep_lock(str(self.home)):
+            read_by_the_pass = dream._load_state_file(str(path))
+            answer = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "dream-reject.py"), "--hermes-home",
+                                       str(self.home), "--content", FORGOTTEN_NEW], env=dict(os.environ, PYTHONUTF8="1"),
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.addCleanup(answer.wait)
+            self.addCleanup(answer.kill)
+            try:
+                answer.wait(timeout=4)  # without a lock it is done in half a second
+            except subprocess.TimeoutExpired:
+                pass
+            dream._write_private(str(path), json.dumps(read_by_the_pass, ensure_ascii=False))
+        self.assertEqual(answer.wait(timeout=60), 0)
+        self.assertEqual(set(json.loads(path.read_text(encoding="utf-8"))), {fp(KEPT), fp(FORGOTTEN_NEW)})
 
     # Full Codex review of 2.7.2 (2026-10-14) -----------------------------------------------------
     def test_copies_without_their_own_id_are_found(self):
@@ -513,6 +529,162 @@ class LossAlertsLoseAForgottenFact(unittest.TestCase):
         self.assertEqual(len(kept), 1, "the loss itself is still news")
         self.assertIn(dream.FORGOTTEN_COPY, kept[0]["message"])
         self.assertIn(self.OTHERS[2][:30], json.dumps(kept, ensure_ascii=False), "other entries keep their names")
+
+
+class LeftoversOfAKilledRun(SweepFixture):
+    """Review of 2027-01-01: a state file is written as `<file>.<pid>.tmp` and renamed. A process killed in between
+    (the gate's timeout, no memory, power) left that file for good, with the facts' text in it, and a sweep that
+    reported success never looked there. The files here are made by a real process that is then killed."""
+
+    CHILD = """
+import importlib.util, os, sys
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+scripts, home, text = sys.argv[1:4]
+dream = load("dream", os.path.join(scripts, "dream.py"))
+reject = load("dream_reject", os.path.join(scripts, "dream-reject.py"))
+os.replace = lambda src, dst: None      # the process never gets as far as the rename
+dream._write_private(os.path.join(home, "cache", "dream.json"), text)
+dream._write_private(os.path.join(home, "cache", "dream-judge-health.json"), text)
+dream._write_private(os.path.join(home, "memories", "DREAMS.md"), text)
+dream._write_private(os.path.join(home, "memories", "DREAMS.md.archive.md"), text)
+reject.save_state(os.path.join(home, "cache", "dream-rejected.json"), {"k": {"content": text}})
+print("written", flush=True)
+sys.stdin.read()
+"""
+
+    def _child(self, code, *args, **env):
+        proc = subprocess.Popen([sys.executable, "-c", code, *map(str, args)], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, text=True, encoding="utf-8",
+                                env=dict(os.environ, PYTHONUTF8="1", **env))
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.stdin.close)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        self.assertEqual(proc.stdout.readline().strip(), "written")
+        return proc
+
+    def _kill(self, proc):
+        proc.kill()
+        proc.wait()
+
+    def _tmp_files(self):
+        return sorted(p.name for p in self.home.rglob("*.tmp"))
+
+    def test_a_forgotten_fact_does_not_stay_in_an_unfinished_write(self):
+        dream.forget_sweep(db=str(self.db))
+        writer = self._child(self.CHILD, ROOT / "scripts", self.home, FORGOTTEN_OLD)
+        written = self._tmp_files()
+        self.assertEqual(len(written), 5)
+        self.forget(2)
+        summary = dream.forget_sweep(db=str(self.db))
+        self.assertEqual(self._tmp_files(), written, "the process is alive: these are its files, not leftovers")
+        self.assertEqual(summary["errors"], [])
+        self._kill(writer)
+        summary = dream.forget_sweep(db=str(self.db))
+        self.assertEqual(self._tmp_files(), [])
+        self._no_trace_of(FORGOTTEN_OLD)
+        self.assertEqual((summary["leftovers"], summary["errors"]), (5, []))
+
+    def test_an_old_leftover_goes_though_its_process_number_is_in_use_again(self):
+        """Process numbers come round again, in a container within minutes: "the number is alive" alone would keep
+        the file for good. No write takes an hour."""
+        alive = self._child('print("written", flush=True); import sys; sys.stdin.read()')
+        fresh = self.path(f"cache/dream-seen.json.{alive.pid}.tmp")
+        old = self.path(f"cache/dream.json.{alive.pid}.tmp")
+        for path in (fresh, old):
+            path.write_text(FORGOTTEN_OLD, encoding="utf-8")
+        then = old.stat().st_mtime - 2 * 3600
+        os.utime(old, (then, then))
+        dream.forget_sweep(db=str(self.db))
+        self.assertEqual(self._tmp_files(), [fresh.name])
+
+    def test_files_of_others_are_not_touched(self):
+        gone = self._child('print("written", flush=True); import sys; sys.stdin.read()')
+        self._kill(gone)
+        others = [self.path(f"memories/MEMORY.md.{gone.pid}.tmp"), self.path(f"cache/other.json.{gone.pid}.tmp"),
+                  self.path("cache/dream.json.copy.tmp"), self.path("cache/dream.json.tmp")]
+        for path in others:
+            path.write_text("не сна", encoding="utf-8")
+        dream.forget_sweep(db=str(self.db))
+        self.assertTrue(all(path.exists() for path in others))
+
+    def test_a_leftover_beside_the_real_file_of_a_linked_diary_goes(self):
+        """A linked file is written through the link, so the leftover lies beside the real one."""
+        real = self.home / "vault"
+        real.mkdir()
+        (real / "diary.md").write_text("", encoding="utf-8")
+        try:
+            os.symlink(real / "diary.md", self.path("memories/DREAMS.md"))
+        except OSError as exc:
+            self.skipTest(f"no symlinks here: {exc}")
+        gone = self._child('print("written", flush=True); import sys; sys.stdin.read()')
+        self._kill(gone)
+        (real / f"diary.md.{gone.pid}.tmp").write_text(FORGOTTEN_OLD, encoding="utf-8")
+        dream.forget_sweep(db=str(self.db))
+        self.assertEqual(self._tmp_files(), [])
+
+    def test_a_leftover_that_cannot_be_deleted_fails_the_sweep(self):
+        gone = self._child('print("written", flush=True); import sys; sys.stdin.read()')
+        self._kill(gone)
+        left = self.path(f"cache/dream.json.{gone.pid}.tmp")
+        left.write_text(FORGOTTEN_OLD, encoding="utf-8")
+        from unittest import mock
+        with mock.patch("os.remove", side_effect=PermissionError(13, "Permission denied")):
+            summary = dream.forget_sweep(db=str(self.db))
+        self.assertTrue(any(left.name in e for e in summary["errors"]), summary["errors"])
+        self.assertEqual(dream.forget_sweep(db=str(self.db))["errors"], [])
+        self.assertFalse(left.exists())
+
+    def test_the_copies_of_a_killed_dry_run_go(self):
+        """`--dry-run` works on copies of the state files (the reject list and the merge questions hold facts' text)
+        in a temporary folder; a terminal closed on it left the folder behind."""
+        self.seed_copies()
+        temp = self.home / "temp"
+        temp.mkdir()
+        code = """
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("dream", sys.argv[1])
+dream = importlib.util.module_from_spec(spec)
+sys.modules["dream"] = dream
+spec.loader.exec_module(dream)
+def run(*args, **kwargs):
+    print("written", flush=True)
+    sys.stdin.read()
+dream.run = run
+dream.main(["--dry-run", "--hermes-home", sys.argv[2]])
+"""
+        dry = self._child(code, ROOT / "scripts" / "dream.py", self.home,
+                          TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp))
+        foreign = temp / "dream-dry-notes.txt"
+        foreign.write_text("мои заметки", encoding="utf-8")
+        from unittest import mock
+        with mock.patch.object(tempfile, "tempdir", str(temp)):
+            dream.forget_sweep(db=str(self.db))
+            self.assertEqual(len([p for p in temp.iterdir() if p.is_dir()]), 1, "the dry run is still going")
+            self._kill(dry)
+            self.forget(2, 3)
+            summary = dream.forget_sweep(db=str(self.db))
+        self.assertEqual(summary["errors"], [])
+        self.assertEqual([p.name for p in temp.iterdir()], [foreign.name])
+        self._no_trace_of(FORGOTTEN_OLD)
+
+    def test_the_gate_says_what_it_removed(self):
+        env = dict(os.environ, HERMES_HOME=str(self.home), DREAM_SCRIPT=str(ROOT / "scripts" / "dream.py"),
+                   DREAM_FACT_STORE=str(self.db), DREAM_FACT_SOURCE="holographic")
+        gone = self._child('print("written", flush=True); import sys; sys.stdin.read()')
+        self._kill(gone)
+        self.path(f"cache/dream.json.{gone.pid}.tmp").write_text(FORGOTTEN_OLD, encoding="utf-8")
+        gate = subprocess.run([sys.executable, str(ROOT / "scripts" / "dream-forget-sweep.py")], env=env,
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(gate.returncode, 0, gate.stderr)
+        self.assertEqual(self._tmp_files(), [])
+        self.assertIn("interrupted", gate.stdout)
+        self.assertNotIn("Forgotten facts cleaned", gate.stdout, "nothing was forgotten")
 
 
 class SweepGateFindsDream(unittest.TestCase):

@@ -4,7 +4,7 @@ description: "Memory dreaming: nightly consolidation, questions, rejects, and th
 version: 3.17.8
 author: "Anton Vaskov (itpartypattaya), https://t.me/passone"
 license: MIT
-compatibility: Hermes Agent >= 0.21 (checked against 0.23.0)
+compatibility: Hermes Agent >= 0.21 (checked against 1.1.2)
 allowed-tools: memory terminal read_file
 tags: [memory, consolidation, dreaming, cron, fact-store]
 ---
@@ -260,7 +260,8 @@ in each of them (`references/scoring.md`, "Every language").
    tombstone (the id). The next pass — or the `dream-forget-sweep.py` gate — removes that id from
    `cache/dream.json`, the reject list, the cooldowns, the diary lines (tagged `[#<id>]` since 2.4.0;
    older lines through `cache/dream-diary-index.json`), the dream cron logs and the set-aside
-   `*.corrupt-*` copies of broken state files (all of them on the first sweep after a forget). Do not quote a
+   `*.corrupt-*` copies of broken state files (all of them on the first sweep after a forget), and unfinished
+   files of a killed run. Do not quote a
    forgotten fact in the report. This sweep cleans only the skill's own files: it does not rewrite Git history,
    external database dumps, system backups or Hermes session history. A successful store deletion does not prove
    those copies were erased. If an external cleanup reports a retained archive or history boundary, report what
