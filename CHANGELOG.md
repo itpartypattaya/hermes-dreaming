@@ -3,6 +3,22 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.17.10 — 2027-01-01
+
+The copy of the credential screen is holographic 0.62.1's (`cda34e5`; 0.61.1's before). No new setting, no change of prompts, gates or
+stored state.
+
+### Security
+- **A login with a password like `Kitty7Cat` is held back**: «Доступ к серверу: vera/Kitty7Cat», «Логин: vera/Dragon12Fire», "Login:
+  vera/Winter9Storm". Two words around one to three digits were taken for a thing's name (`Shop2App`) whatever stood before them, so the
+  night could offer such a sentence for durable memory, and the report showed it. Now it is a name only after something that is written
+  with a slash itself: a project, a repository, a service called by its name («Доступ к проекту: acme/Stage2Prod» and «Логин в Notion:
+  vera/Team2Hub» are facts as before). The price: «Доступ к стенду: acme/Stage2Prod» is held back too; name the project, or leave out the
+  word for access.
+
+### Tests
+- The whole suite runs against holographic 0.62.1.
+
 ## 3.17.9 — 2027-01-01
 
 Found by the review of 3.17.6–3.17.8; all of it is older than those releases. No new setting, no change of prompts or gates.
