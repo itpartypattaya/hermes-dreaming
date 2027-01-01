@@ -706,7 +706,7 @@ sometimes forgets `group`). A remove in a block without any add or patch is neve
 limit, and sends each batch through the core `memory` tool, all or nothing — the same caller path a model tool
 call takes, so scanning, write approval and locking still apply. The result (saved, waiting for
 approval, skipped) is printed whenever there was a block, through the apply job's delivery — the same
-place the night's report goes — without the JSON block; nothing is printed when the night proposed no edits. Edits
+place the night's report goes, unless that is `origin` (then name the chat with `--deliver`) — without the JSON block; nothing is printed when the night proposed no edits. Edits
 written outside the block are said and not applied, nor is a block with other edits after it: they cannot be told from a draft or from a text the answer only quotes. A
 block is applied once: the session id and the block's hash are kept in the report's `ledger`, a block
 whose JSON could not be read included (its error is printed once, not every 15 minutes). Apply mode needs Hermes 0.22 or newer. The ledger is written
@@ -734,7 +734,8 @@ outdated fact is not updated in the fact store when its memory entry is (`fact_s
 the only switch. A custom provider whose `extra_body` holds `chat_template_kwargs: {enable_thinking: false}` turns reasoning
 off whatever the effort says. To keep that for everything else, give the night a provider entry of its own and
 name it on the job, `hermes cron edit <job id> --model <model> --provider <entry> --reasoning-effort medium`; the installer keeps that. If both entries have the same
-`base_url`, the new one needs an `extra_body` of its own with `enable_thinking: true`: without one Hermes 1.1.2 takes the other entry's.
+`base_url`, Hermes 1.1.2 also gives the new one every `extra_body` key of the other that it does not set itself: write out
+`chat_template_kwargs: {enable_thinking: true}`, and `max_tokens` if the other entry has one.
 
 **Reasoning models and the output limit.** The thoughts count towards the model's output limit. A 9B model needed 14
 thousand tokens for a night over 18 entries: with a limit of 8192 it was cut off before its answer. Hermes asks again

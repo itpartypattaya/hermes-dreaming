@@ -123,6 +123,23 @@ class OpsApplyInstallTests(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn(ic.APPLY_SCRIPT, [c["script"] for c in fake.created])
 
+    def test_the_apply_job_reports_where_the_night_does(self):
+        # Without this the night's "proposed" comes to the chat, and what became of it stays in a local file.
+        for deliver, flags, want in (("telegram:100:7", (), "telegram:100:7"), ("local", (), "local"),
+                                     ("telegram:100:7", ("--deliver", "telegram:200"), "telegram:200"),
+                                     ("origin", (), "local")):       # a chat only the night job knows
+            with self.subTest(deliver=deliver, flags=flags):
+                self.ready()
+                self.config(enabled=True)
+                jobs = self.stored(deliver=deliver)
+                rc, out = self._run_main(jobs, *flags)
+                shutil.rmtree(self.home / "plugins")            # _run_main installs it anew
+                self.assertEqual(rc, 0, out)
+                by_script = {c["script"]: c for c in jobs.created}
+                self.assertEqual((by_script[ic.APPLY_SCRIPT]["deliver"], by_script[ic.APPLY_SCRIPT]["attach_to_session"]),
+                                 (want, want != "local"))
+                self.assertEqual(by_script[ic.EXTRACT_SCRIPT]["deliver"], flags[-1] if flags else "local")
+
     def test_apply_mode_creates_the_apply_job_and_a_night_without_tools(self):
         self.ready()
         self.config(enabled=True)
@@ -723,7 +740,7 @@ class DreamApplyRunTests(unittest.TestCase):
     def test_nothing_is_written_when_the_ledger_cannot_be(self):
         self.write_memory("alpha")
         _state_db(self.home / "state.db", [("night-1", time.time() - 60, time.time() - 30, _prompt(
-            _entries(("memory", "alpha"))), [_answer([{"action": "remove", "n": 1}])])])
+            _entries(("memory", "alpha"))), [_answer([{"action": "patch", "n": 1, "content": "beta"}])])])
         (self.home / "cache" / "dream-apply.json").mkdir()            # cannot be replaced by a file
         report = self.run_apply(**self.core_like(self.limits()))
         self.assertEqual((self.calls, report["applied"]), ([], []))
@@ -742,8 +759,8 @@ class DreamApplyRunTests(unittest.TestCase):
     def test_the_report_file_holds_no_text_of_a_refusal_or_of_the_model(self):
         secret = "the spare key is under the mat"
         self.write_memory(secret)
-        remove = {"action": "remove", "n": 1}
-        for name, ops in (("the core quotes the entry", [remove]),
+        remove, refused = {"action": "remove", "n": 1}, []
+        for name, ops in (("the core quotes the entry", [{"action": "patch", "n": 1, "content": "x"}]),
                           ("a group label", [{**remove, "group": secret}, {"action": "patch", "n": 9, "content": "x",
                                                                             "group": secret}]),
                           ("an unknown action", [{"action": secret}]),
@@ -752,9 +769,10 @@ class DreamApplyRunTests(unittest.TestCase):
                 self.write_memory(secret)
                 report = self.run_apply(
                     from_text=_answer(ops), entries=_entries(("memory", secret)),
-                    **self.core_like(self.limits(), before_write=lambda target: self.write_memory("changed")))
+                    **self.core_like(self.limits(), before_write=lambda target: (refused.append(name), self.write_memory("changed"))))
                 self.assertEqual((report["applied"], len(report["skipped"])), ([], len(ops)))
                 self.assertNotIn("spare key", (self.home / "cache" / "dream-apply.json").read_text(encoding="utf-8"))
+        self.assertEqual(refused, ["the core quotes the entry"])       # the core was asked, and its words were at hand
 
     def night(self, *messages):
         """state.db of one finished night with the core's own columns: (content, tool_calls)."""
@@ -1225,6 +1243,30 @@ class NightWithoutToolsTests(unittest.TestCase):
         self.edits_of(_answer([self.PATCH]), finish="stop")
         self.assertTrue((self.home / "cache" / "other.json").is_file())
         self.assertFalse((self.home / "cache" / "dream-apply.json").exists())
+        with mock.patch.dict(os.environ, {"HERMES_HOME": str(self.home)}):
+            dream = _load("dream_beside_report", ROOT / "scripts" / "dream.py")
+            dream.configure(dream.load_config(str(self.home / "dreaming.json")))
+            self.assertIn(self.home / "cache" / "other.json", {Path(p) for p in dream._state_files(str(self.home))})
+
+    def test_flag_then_environment_then_config_says_where_the_state_is(self):
+        # README, Configuration: "CLI flag > DREAM_* env > config > default", as in dream.py.
+        other = self.home / "other.json"
+        other.write_text(json.dumps({**self.config, "state": {"apply": "cache/by-flag.json"}}), encoding="utf-8")
+        self.edits_of(_answer([self.PATCH]), finish="stop")
+        (self.home / "cache" / "dream-apply.json").unlink()
+        self.apply(None, "--config", str(other))
+        self.assertTrue((self.home / "cache" / "by-flag.json").is_file())
+        self.assertFalse((self.home / "cache" / "dream-apply.json").exists())
+        for key in ("seen", "asked", "apply"):
+            with mock.patch.dict(os.environ, {f"DREAM_{key.upper()}_STATE": str(self.home / "by-env.json")}):
+                self.assertEqual(da.state_path(self.home, key), self.home / "by-env.json")
+
+    def test_the_window_flag_wins_over_the_config(self):
+        self.config = {"ops_apply": {"enabled": True, "window_hours": 0.000001}}
+        self.assertEqual(self.edits_of(_answer([self.PATCH]), finish="stop"), ("", "alpha"))
+        with mock.patch.object(da, "run", return_value={"ops": 0, "note": ""}) as run:
+            self.apply(None, "--window-hours", "48")
+        self.assertEqual(run.call_args.kwargs["window_hours"], 48)
 
     def test_a_remove_without_an_edit_that_takes_the_text_over_is_not_applied(self):
         # The prompt allows a remove only as half of a merge. Alone it is a quotation of a fact that holds a block, or

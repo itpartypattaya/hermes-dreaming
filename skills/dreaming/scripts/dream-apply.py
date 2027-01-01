@@ -125,7 +125,11 @@ def load_ops_config(home: Path, config_path: str | None = None) -> dict[str, Any
 
 
 def state_path(home: Path, key: str, config_path: str | None = None) -> Path:
-    """Path of `state.<key>` from dreaming.json (default cache/dream-<key>.json, relative to home)."""
+    """Path of a state file as dream.py has it: $DREAM_<KEY>_STATE, else `state.<key>` from dreaming.json (default
+    cache/dream-<key>.json, relative to home)."""
+    env = os.environ.get(f"DREAM_{key.upper()}_STATE")
+    if env:
+        return Path(env)
     path = config_file(home, config_path)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -1050,14 +1054,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--entries", metavar="FILE",
                     help="numbered entries (memory_entries JSON list) for a --from-text run")
     ap.add_argument("--config", help="dreaming.json path (default $DREAM_CONFIG or $HERMES_HOME/dreaming.json)")
-    ap.add_argument("--window-hours", type=float, default=WINDOW_HOURS, help="how far back the newest night may be")
+    ap.add_argument("--window-hours", type=float, help="how far back the newest night may be")
     ap.add_argument("--version", action="version", version=SCRIPT_VERSION)
     args = ap.parse_args(argv)
     home = _hermes_home()
     cfg = load_ops_config(home, args.config)
     if cfg.get("enabled") is not True:
         return 0            # the switch is off: the night writes no block, nothing to apply
-    window = float(cfg.get("window_hours") or args.window_hours)
+    if args.config:
+        os.environ["DREAM_CONFIG"] = args.config        # for what has no config_path of its own: the report and the votes
+    window = args.window_hours or float(cfg.get("window_hours") or WINDOW_HOURS)
     from_text = None
     if args.from_text:
         try:

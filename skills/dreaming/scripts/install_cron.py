@@ -911,7 +911,11 @@ def _build(args, supplied, listed, expected, skill):
                         f"again; to update the other jobs first, name them with --job-id")
                 result.append(item)
         elif not ids:
-            payload = dict(plan, deliver=args.deliver, attach_to_session=args.deliver != "local")
+            deliver = args.deliver
+            if role == "apply" and "deliver" not in supplied and groups["night"]:
+                # Where the night's report goes; "origin" is the chat that job was made in, this one has none.
+                deliver = next((j["deliver"] for j in groups["night"] if j.get("deliver") not in (None, "", "origin")), deliver)
+            payload = dict(plan, deliver=deliver, attach_to_session=deliver != "local")
             if role in ("sweep", "apply"):
                 payload["no_agent"] = True
             else:

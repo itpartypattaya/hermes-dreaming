@@ -34,7 +34,7 @@ is the one in `plugin.json`.
   (`trust_feedback`, `confirm`) are cast by dream-apply.py through the memory provider, once a night; keywords and
   `fact_store change` need the usual mode. A night that ended without a finished answer, a reasoning model out of
   output tokens for one, is printed once and its items come back. Edits written outside the block, or after
-  it, are said and nothing is applied; an empty block means no edits; a remove without any add or patch in the block is skipped; an answer cut off at the output limit is not applied, whatever it held. Switching the mode off gives the nightly job its prompt,
+  it, are said and nothing is applied; an empty block means no edits; a remove without any add or patch in the block is skipped; the apply job is created with the night job's delivery; an answer cut off at the output limit is not applied, whatever it held. Switching the mode off gives the nightly job its prompt,
   tools and skill back; a night job with a prompt or tools of one's own is not switched on, and is named. Off by default: with the key
   absent or `enabled: false` nothing changes.
 
