@@ -3,6 +3,17 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.19.0 — 2027-01-02
+
+### Added
+- **The report can say how many pitfalls wait to become notes** (`"note_candidates": {"enabled": true}`, off by default; needs
+  hermes-field-notes 1.8.0 or later). One line with a number and the word to say; the texts stay with the notes plugin and
+  are shown when you ask. Said again when more wait, else once a week, and never a reason to wake the agent. No answer from
+  the plugin: the report is as it was. In apply mode `dream-apply.py` prints the line, once a night.
+
+Changed gates: `dream-precheck.py` and `dream-apply.py`; copy them to `$HERMES_HOME/scripts/` after the update
+(`install.py --check` says so). No change of the job prompts.
+
 ## 3.18.2 — 2027-01-02
 
 The copy of the credential screen is holographic 0.62.3's (`e6dad5f`; 0.62.2's before). No new setting, no change of prompts, gates or

@@ -830,6 +830,20 @@ def _votes_line(votes: dict[str, Any]) -> str:
     return "; ".join(parts + ([f"votes on facts: {votes['error']}"] if votes.get("error") else []))
 
 
+def notes_waiting(home: Path, night: dict[str, Any], ledger: list[dict[str, Any]], dry_run: bool) -> int:
+    """How many pitfalls wait to become notes, when this night is to say so: once per pass. The night's short prompt
+    knows nothing of them, so the line is printed here. A night that did not answer is not counted as said: the next
+    pass gives the number again."""
+    count, at = night["payload"].get("note_candidates"), night["payload"].get("generated_at")
+    if type(count) is not int or count < 1 or not night["text"] or not at or _handled_before(ledger, at, "notes"):
+        return 0
+    if not dry_run:
+        _remember(ledger, at, "notes", "said")
+        if not _save_ledger(home, ledger):      # it would be said every 15 minutes
+            return 0
+    return count
+
+
 # ── report entries (no entry text) and printed lines (text ok) ────────────────────────────
 
 def _result_entry(rec: dict[str, Any], result: str) -> dict[str, Any]:
@@ -896,6 +910,7 @@ def _run_pass(home: Path, *, from_text: str | None = None, entries: Any = None, 
         votes = cast_votes(home, night, ledger, dry_run)
         if votes:
             report["votes"] = votes
+        report["notes"] = notes_waiting(home, night, ledger, dry_run)
         unanswered = not night["text"] or night["cut_off"]
         if not night["block"] and not unanswered:
             return report
@@ -1082,6 +1097,8 @@ def main(argv: list[str] | None = None) -> int:
                  window_hours=window, config_path=args.config)
     if report.get("votes"):
         print(f"🧪 dream-apply: facts — {_votes_line(report['votes'])}")
+    if report.get("notes"):
+        print(f"✍️ {report['notes']} pitfall(s) wait to become notes: say «pitfalls» («грабли») and the agent shows them")
     if report.get("already_applied"):
         return 0
     if report["ops"] == -1 or report["ops"] > 0 or args.dry_run:
