@@ -3,6 +3,24 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
+## 3.18.1 — 2027-01-01
+
+The copy of the credential screen is holographic 0.62.2's (`5b0a544`; 0.62.1's before). No new setting, no change of prompts, gates or
+stored state.
+
+### Security
+- **A login with its password in a list is held back, whichever item it is**: «Доступы:\n- почта: example.com\n- сервер: vera / Kitty2019»,
+  and without a heading when the item names a server, a CRM, a router, a VPN, a mailbox, an admin panel or Wi-Fi. The screen read the first
+  item only, and not with spaces around the slash, so the night could offer such a list for durable memory, and the report showed it.
+- **The same pair after the words for an access, an account and a login in eighteen languages and Ukrainian**: «Zugang zum Server: …»,
+  «Acceso al servidor: …», «Обліковий запис: …», «账号: …». Only English and Russian were known.
+
+A folder, a file and a repository stay facts in those languages too («Acceso al repositorio: acme/Tienda2025»), as do «- сервер:
+backups/Photos2024» and «- роутер: tp-link / ArcherC80». The price: «Konto Sparkasse: giro/Tagesgeld2024» is held back.
+
+### Tests
+- The whole suite runs against holographic 0.62.2.
+
 ## 3.18.0 — 2027-01-01
 
 A mode for small local models, off by default: with the key absent or `enabled: false` nothing changes, the jobs, the prompts and the
