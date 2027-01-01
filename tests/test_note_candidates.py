@@ -36,6 +36,10 @@ class NotesNight(DreamFixture):
         old = dream.SETTINGS.CONFIG
         self.addCleanup(setattr, dream.SETTINGS, "CONFIG", old)
         self.switch(True)
+        # The stand-in is rewritten within one second and keeps its size: Python would run the cached old one.
+        no_cache = mock.patch.dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        no_cache.start()
+        self.addCleanup(no_cache.stop)
         path = os.environ["PATH"]  # a real `hermes` of this machine must not answer for the stand-in
         self.addCleanup(os.environ.__setitem__, "PATH", path)
         os.environ["PATH"] = os.pathsep.join(d for d in path.split(os.pathsep) if not any(
