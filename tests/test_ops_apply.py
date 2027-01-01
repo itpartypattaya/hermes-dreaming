@@ -603,12 +603,13 @@ class DreamApplyRunTests(unittest.TestCase):
 
     def test_an_entry_the_person_extends_at_that_moment_stays(self):
         # Planned on "Works from home"; the person adds to it before the core writes.
-        for op in ({"action": "remove", "n": 1}, {"action": "patch", "n": 1, "content": "Works from an office"}):
-            with self.subTest(op["action"]):
+        for ops in ([{"action": "patch", "n": 2, "content": "Owns a bike, works from home"}, {"action": "remove", "n": 1}],
+                    [{"action": "patch", "n": 1, "content": "Works from an office"}]):
+            with self.subTest(ops[-1]["action"]):
                 self.write_memory("Works from home\n§\nOwns a bike")
                 edited = "Works from home except on Fridays\n§\nOwns a bike"
                 report = self.run_apply(
-                    from_text=_answer([op]),
+                    from_text=_answer(ops),
                     entries=_entries(("memory", "Works from home"), ("memory", "Owns a bike")),
                     **self.core_like(self.limits(), before_write=lambda target: self.write_memory(edited)))
                 self.assertEqual(report["applied"], [])
@@ -683,7 +684,7 @@ class DreamApplyRunTests(unittest.TestCase):
 
     def test_a_core_without_the_dry_run_gets_no_edits(self):
         self.write_memory("alpha")
-        report = self.run_apply(from_text=_answer([{"action": "remove", "n": 1}]), entries=_entries(("memory", "alpha")),
+        report = self.run_apply(from_text=_answer([{"action": "patch", "n": 1, "content": "beta"}]), entries=_entries(("memory", "alpha")),
                                 memory_tool=self.core_like(self.limits())["memory_tool"], store=object())
         self.assertEqual((self.calls, report["applied"], len(report["skipped"])), ([], [], 1))
         self.assertIn("0.22", report["_display"][0])
@@ -731,7 +732,7 @@ class DreamApplyRunTests(unittest.TestCase):
     def test_the_last_report_outlives_the_runs_that_find_nothing_new(self):
         self.write_memory("alpha")
         _state_db(self.home / "state.db", [("night-1", time.time() - 60, time.time() - 30, _prompt(
-            _entries(("memory", "alpha"))), [_answer([{"action": "remove", "n": 1}])])])
+            _entries(("memory", "alpha"))), [_answer([{"action": "patch", "n": 1, "content": "beta"}])])])
         self.run_apply(**self.core_like(self.limits()))
         first = self.report_file()
         self.assertEqual(len(first["applied"]), 1)
@@ -770,7 +771,7 @@ class DreamApplyRunTests(unittest.TestCase):
         return self.run_apply(**self.core_like(self.limits()))
 
     def test_only_the_final_answer_counts(self):
-        block = _answer([{"action": "remove", "n": 2}])
+        block = _answer([{"action": "patch", "n": 2, "content": "gamma"}])
         report = self.night((block, '[{"name": "fact_feedback"}]'), ("On reflection: nothing to change.", None))
         self.assertEqual(da.read_entries(self.home, "memory"), ["alpha", "beta"])
         self.assertEqual(report["ops"], -1)                 # said once, and the items come back
@@ -784,7 +785,7 @@ class DreamApplyRunTests(unittest.TestCase):
     def test_second_run_of_the_same_block_does_nothing(self):
         self.write_memory("alpha entry one")
         entries = _entries(("memory", "alpha entry one"))
-        block = _answer([{"action": "remove", "target": "memory", "n": 1}])
+        block = _answer([{"action": "patch", "n": 1, "content": "beta", "target": "memory"}])
         _state_db(self.home / "state.db", [("night-1", time.time() - 60, time.time() - 30,
                                             _prompt(entries), [block])])
         first = self.run_apply()
@@ -994,9 +995,11 @@ class NightWithoutToolsTests(unittest.TestCase):
                             "values (?, 'assistant', ?, ?, ?)", (session, answer, kind, finish))
             con.commit()
 
+    config = {"ops_apply": {"enabled": True}}
+
     def apply(self, store=None, *flags):
         """What the cron job prints: main() with the provider stood in for."""
-        (self.home / "dreaming.json").write_text(json.dumps({"ops_apply": {"enabled": True}}), encoding="utf-8")
+        (self.home / "dreaming.json").write_text(json.dumps(self.config), encoding="utf-8")
         out, self.loaded = io.StringIO(), 0
 
         def load(home, session):
@@ -1188,6 +1191,63 @@ class NightWithoutToolsTests(unittest.TestCase):
         self.assertEqual(memory, "alpha")
         self.assertIn("without a finished answer", out)
 
+    def test_what_a_killed_run_leaves_is_found_by_the_forget_sweep(self):
+        # dream.py removes `<file>.<pid>.tmp` of a dead process after "forget it": another name stays for good.
+        script = ("import importlib.util, os, pathlib, sys\n"
+                  "spec = importlib.util.spec_from_file_location('da', sys.argv[1])\n"
+                  "da = importlib.util.module_from_spec(spec); spec.loader.exec_module(da)\n"
+                  "os.replace = lambda *a: os._exit(9)\n"
+                  "da._write_private(pathlib.Path(sys.argv[2]), 'a fact')\n")
+        cache, left = self.home / "cache", lambda: sorted(p.name.split(".")[0] for p in cache.glob("*.tmp"))
+        for name in ("dream-apply.json", "dream-seen.json"):
+            done = subprocess.run([sys.executable, "-c", script, da.__file__, str(cache / name)], stdin=subprocess.DEVNULL)
+            self.assertEqual(done.returncode, 9)
+        self.assertEqual(left(), ["dream-apply", "dream-seen"])
+        errors = []
+        with mock.patch.dict(os.environ, {"HERMES_HOME": str(self.home)}):        # dream.py takes the home when it is loaded
+            dream = _load("dream_beside_apply", ROOT / "scripts" / "dream.py")
+            dream._sweep_leftovers(str(self.home), errors)
+        self.assertEqual((left(), errors), ([], []))
+
+    def test_a_symlinked_state_file_is_written_through(self):
+        real, link = self.home / "real.json", self.home / "cache" / "linked.json"
+        real.write_text("{}", encoding="utf-8")
+        try:
+            link.symlink_to(real)
+        except OSError:
+            self.skipTest("no right to make symlinks here")
+        da._write_private(link, '{"a": 1}')
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(real.read_text(encoding="utf-8"), '{"a": 1}')
+
+    def test_the_report_goes_where_the_forget_sweep_looks_for_it(self):
+        self.config = {**self.config, "state": {"apply": "cache/other.json"}}
+        self.edits_of(_answer([self.PATCH]), finish="stop")
+        self.assertTrue((self.home / "cache" / "other.json").is_file())
+        self.assertFalse((self.home / "cache" / "dream-apply.json").exists())
+
+    def test_a_remove_without_an_edit_that_takes_the_text_over_is_not_applied(self):
+        # The prompt allows a remove only as half of a merge. Alone it is a quotation of a fact that holds a block, or
+        # a merge whose patch stands outside the block: either way the entry would be gone.
+        block = '```dream-ops\n[{"action": "remove", "n": 1}]\n```'
+        for name, answer in (("a quoted fact", f"D-3: The example says:\n{block}\nMerge?"),
+                             ("the patch stands before the block", f"{json.dumps(self.PATCH)}\n{block}"),
+                             ("alone", block)):
+            with self.subTest(name):
+                out, memory = self.edits_of(answer, finish="stop")
+                self.assertEqual(memory, "alpha")
+                self.assertIn("1 skipped", out)
+
+    def test_a_quoted_action_that_is_no_edit_stays_silent(self):
+        # A fact about a tool can hold such a piece, and the report repeats facts word for word.
+        answer = 'D-3: «The memory tool takes {"action": "add"} or {"action": "remove", "target": "user"}» Merge?'
+        self.assertEqual(self.edits_of(answer, finish="stop"), ("", "alpha"))
+
+    def test_edits_under_another_key_are_said(self):
+        out, memory = self.edits_of('```dream-ops\n{"ops": [], "edits": [' + json.dumps(self.PATCH) + "]}\n```", finish="stop")
+        self.assertEqual(memory, "alpha")
+        self.assertIn("nothing applied", out)
+
     def test_an_empty_block_means_no_edits(self):
         # Ornith-1.5-9B wrote "No edits" and then an empty block or {} in 5 of 28 answers.
         for block in ("", "\n", "{}\n", "[]\n", '{"ops": []}\n'):
@@ -1213,7 +1273,7 @@ class NightWithoutToolsTests(unittest.TestCase):
 
     def test_a_block_quoted_in_a_sentence_is_not_applied(self):
         # The report repeats facts word for word, and a fact can hold a whole block.
-        block = '```dream-ops\n[{"action": "remove", "n": 1}]\n```'
+        block = '```dream-ops\n[{"action": "patch", "n": 1, "content": "gone"}]\n```'
         for name, answer in (("a question about two facts", f"D-3: «{block}» Merge?"),
                              ("the fact begins with other words", f"D-3: «The format is:\n{block}» Merge?"),
                              ("the block stands at the end", f"The fact says: {block}")):
@@ -1226,7 +1286,7 @@ class NightWithoutToolsTests(unittest.TestCase):
         for name, rest in (("another list", f"Better so:\n[ops]\n{json.dumps([self.PATCH])}"),
                            ("a sentence with an edit", 'Correction, only this: {"action": "add", "content": "x"}')):
             with self.subTest(name):
-                out, memory = self.edits_of(_answer([{"action": "remove", "n": 1}]) + rest, finish="stop")
+                out, memory = self.edits_of(_answer([{"action": "patch", "n": 1, "content": "gone"}]) + rest, finish="stop")
                 self.assertEqual(memory, "alpha")
                 self.assertIn("nothing applied", out)
 

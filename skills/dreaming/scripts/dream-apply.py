@@ -49,7 +49,6 @@ import os
 import re
 import sqlite3
 import sys
-import tempfile
 import time
 import unicodedata
 from pathlib import Path
@@ -67,13 +66,13 @@ NIGHT_PROMPT_MARKER = "nightly dream JSON"   # the stock DREAM_PROMPT opens with
 OPEN_RE = re.compile(r"^[ \t]*```dream-ops", re.M | re.I)
 FENCE_RE = re.compile(OPEN_RE.pattern + r"[ \t]*\r?\n(.*?)```[ \t]*\r?$", re.S | re.M | re.I)
 # An edit written outside the block: said, never applied. It may be a draft, or a text the answer quotes.
-EDIT_RE = re.compile(r"""["']action["']\s*:\s*["'](?:add|patch|replace|update|edit|remove|delete)["']""",
+EDIT_RE = re.compile(r"""\{(?=[^{}]*["'](?:n|content)["']\s*:)[^{}]*["']action["']\s*:\s*["'](?:add|patch|replace|update|edit|remove|delete)["']""",
                      re.I)
 ENTRY_DELIMITER = "\n§\n"
 LEADING_DELIMITER_RE = re.compile("^[\\s\ufeff]*§[ \t]*\r?\n")
 ACTIONS = ("add", "patch", "remove")
 TARGETS = {"memory": "MEMORY.md", "user": "USER.md"}
-STATE_FILES = {"seen": "cache/dream-seen.json", "asked": "cache/dream-asked.json"}
+STATE_FILES = {"seen": "cache/dream-seen.json", "asked": "cache/dream-asked.json", "apply": "cache/dream-apply.json"}
 # The buckets of dream-seen.json whose items end in a memory edit: what a skipped edit gives back.
 EDIT_BUCKETS = ("new_facts", "promotions", "conflicts")
 # Items the night dealt with itself: a vote or keywords (fact_feedback, fact_store), a question in its report.
@@ -148,8 +147,10 @@ def _read_json(path: Path) -> Any:
 def _write_private(path: Path, text: str) -> None:
     """Write `text` to `path`, readable by the owner only, whole or not at all (dream.py's writer): a file cut
     off half way would read as "no state" — no ledger, no cooldowns."""
+    path = Path(os.path.realpath(path))         # a symlinked file is written through, not replaced
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")   # mode 0600
+    tmp = f"{path}.{os.getpid()}.tmp"       # the name by which the forget sweep knows what a killed run left
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
@@ -190,7 +191,7 @@ def parse_ops_block(text: str) -> list[dict[str, Any]]:
         data = {"ops": data or []}
     if not isinstance(data, dict) or not isinstance(data.get("ops"), list):
         raise ValueError('dream-ops block must be an object with an "ops" list')
-    if not data["ops"] and EDIT_RE.search(FENCE_RE.sub("", text)):
+    if not data["ops"] and EDIT_RE.search(text):
         raise ValueError(outside)
     ops: list[dict[str, Any]] = []
     for i, op in enumerate(data["ops"], 1):
@@ -334,7 +335,7 @@ def find_night(state_db: Path, window_hours: float = WINDOW_HOURS) -> tuple[Opti
 # ── the ledger of applied blocks ──────────────────────────────────────────────────────────
 
 def _report_path(home: Path) -> Path:
-    return home / "cache" / "dream-apply.json"
+    return state_path(home, "apply")
 
 
 def _load_report(home: Path) -> dict[str, Any]:
@@ -502,15 +503,17 @@ def drop_failed_groups(recs: list[dict[str, Any]]) -> None:
 
 def drop_ungrouped_removes(recs: list[dict[str, Any]]) -> None:
     """A small model sometimes forgets the `group` label: when any add or patch of the block was
-    skipped, a remove without a group may be half of a merge whose other half is gone — skip it too."""
+    skipped, a remove without a group may be half of a merge whose other half is gone — skip it too. So is any
+    remove of a block without an add or a patch: nothing took the entry's text over."""
     changes = [r for r in recs if r["op"]["action"] in ("add", "patch")]
-    if not any(r["core"] is None for r in changes):      # one that changes nothing too: is this its merge?
+    if changes and not any(r["core"] is None for r in changes):      # one that changes nothing too: is this its merge?
         return
     for r in recs:
         if (r["core"] is not None and not r.get("written") and r["op"]["action"] == "remove"
                 and not merge_label(r, recs)):
             r["reason"] = ("remove skipped: an add or patch of this block was skipped — a remove "
-                           "without a group (or alone in it) is not applied then")
+                           "without a group (or alone in it) is not applied then" if changes else
+                           "remove skipped: no patch or add in the block takes the entry's text over")
             r["core"] = None
 
 

@@ -254,13 +254,13 @@ the config.
 | same subject | ≥0.8 coverage of the **shorter** side, ≥4 shared, **and the fact introduces no number the entry lacks** | the entry the agent has just written **from this candidate**: the candidate keeps its reporting wrapper ("X confirmed that …"), so forward containment lands under 0.62, while the entry is too short for the digest rule |
 
 The number condition on the third direction is what keeps supersession alive: a
-candidate with a *changed* number (thread 42 → 437, a new price, a moved date)
+candidate with a *changed* number (thread 42 → 111, a new price, a moved date)
 is never absorbed as a duplicate — it surfaces as a conflict instead.
 
 **Alias rules** (`alias_rules` in the config) are declarative:
 `{"fact": [["a","b"],["c"]], "memory": [["x"]]}` means *(a or b) and c* in the
-fact **and** *x* in memory. A term `#437` matches the whole number 437 only
-(not 2024 or 4370). They exist because token overlap misses inflection and
+fact **and** *x* in memory. A term `#111` matches the whole number 111 only
+(not 2024 or 1110). They exist because token overlap misses inflection and
 synonyms in recurring rules; they are installation-specific.
 
 ## Conflicts (possible supersession)
@@ -536,7 +536,9 @@ set-aside copy may hold a fact's text, cut anywhere: the first forget sweep afte
 forgotten fact (by id, fingerprint or verbatim text); one it cannot delete is an error,
 and the wipe stays owed until the next run finishes it. A forgotten text the store was asked to remember again (a new id,
 no tombstone) is that new fact's: its results, marks, rejections and logs stay, copies under the forgotten id still
-go, and so do the other texts the forgotten fact had. A missing file is a fresh install. A broken
+go, and so do the other texts the forgotten fact had. An unfinished `<file>.<pid>.tmp` of a killed run, and the
+`dream-dry-<pid>-*` folder of a killed `--dry-run`, are removed by every sweep once that process is gone or an hour has
+passed. A missing file is a fresh install. A broken
 `dreaming.json` stops the pass with `dream_error`.
 
 The optional cloud judge (3.3.0) keeps its own files next to them: `cache/dream-judge.json` (verdicts, 90

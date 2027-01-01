@@ -34,9 +34,36 @@ is the one in `plugin.json`.
   (`trust_feedback`, `confirm`) are cast by dream-apply.py through the memory provider, once a night; keywords and
   `fact_store change` need the usual mode. A night that ended without a finished answer, a reasoning model out of
   output tokens for one, is printed once and its items come back. Edits written outside the block, or after
-  it, are said and nothing is applied; an empty block means no edits; an answer cut off at the output limit is not applied, whatever it held. Switching the mode off gives the nightly job its prompt,
+  it, are said and nothing is applied; an empty block means no edits; a remove without any add or patch in the block is skipped; an answer cut off at the output limit is not applied, whatever it held. Switching the mode off gives the nightly job its prompt,
   tools and skill back; a night job with a prompt or tools of one's own is not switched on, and is named. Off by default: with the key
   absent or `enabled: false` nothing changes.
+
+## 3.17.9 — 2027-01-01
+
+Found by the review of 3.17.6–3.17.8; all of it is older than those releases. No new setting, no change of prompts or gates.
+
+### Security
+- **"Forget it" reaches the unfinished files of a killed run.** A state file or the diary is written as `<file>.<pid>.tmp` and renamed. A
+  pass killed in between (the gate's timeout, no memory, power) left that file for good with the facts' text in it, and the forget sweep
+  reported success without looking there. A terminal closed on `--dry-run` left a `dream-dry-*` folder with copies of the reject list and the
+  merge questions in the system's temporary folder. Every sweep removes both now, whether or not anything was forgotten: when the process
+  that wrote them is gone, or after an hour (a process number may be in use again). Files of a process still at work are left alone. The gate
+  says how many it removed.
+
+### Fixed
+- **A `jsonl` fact source that cannot be read no longer ends the night.** A file cut off in the middle of a Cyrillic letter, or not in
+  UTF-8, gave a traceback. A cut-off last line is skipped with a warning now; a file in another encoding, damaged in the middle, that cannot
+  be opened, or without one readable line is an unreadable store, as a broken SQLite file is: no facts tonight, an alert that says so, and the
+  memory files are looked after as usual. A file without one JSON line used to be taken for an empty store in silence.
+- **On Windows an answer given while the pass works is no longer lost.** The lock on the dream's state did nothing there: a rejection or
+  "these are different" recorded between the pass's read and its write was reported as saved, and the pass wrote the old file over it.
+- The gates start the pass without an open standard input.
+
+### Documentation
+- `SKILL.md` names the core the plugin is checked against: 1.1.2. The example config uses an invented thread number.
+
+### Tests
+- The whole suite runs against holographic 0.62.0 (its credential screen is the one of 0.61.1, so the copy here stays).
 
 ## 3.17.8 — 2026-12-28
 

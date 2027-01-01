@@ -1,10 +1,10 @@
 ---
 name: dreaming
 description: "Memory dreaming: nightly consolidation, questions, rejects, and the human's answers to its questions."
-version: 3.17.8
+version: 3.17.9
 author: "Anton Vaskov (itpartypattaya), https://t.me/passone"
 license: MIT
-compatibility: Hermes Agent >= 0.21 (checked against 0.23.0)
+compatibility: Hermes Agent >= 0.21 (checked against 1.1.2)
 allowed-tools: memory terminal read_file
 tags: [memory, consolidation, dreaming, cron, fact-store]
 ---
@@ -261,7 +261,8 @@ in each of them (`references/scoring.md`, "Every language").
    tombstone (the id). The next pass — or the `dream-forget-sweep.py` gate — removes that id from
    `cache/dream.json`, the reject list, the cooldowns, the diary lines (tagged `[#<id>]` since 2.4.0;
    older lines through `cache/dream-diary-index.json`), the dream cron logs and the set-aside
-   `*.corrupt-*` copies of broken state files (all of them on the first sweep after a forget). Do not quote a
+   `*.corrupt-*` copies of broken state files (all of them on the first sweep after a forget), and unfinished
+   files of a killed run. Do not quote a
    forgotten fact in the report. This sweep cleans only the skill's own files: it does not rewrite Git history,
    external database dumps, system backups or Hermes session history. A successful store deletion does not prove
    those copies were erased. If an external cleanup reports a retained archive or history boundary, report what
@@ -438,7 +439,7 @@ exactly the text the night was shown — an entry edited or removed since, or a 
 skipped and named. The edits of one file go in one call (the core checks the size per call, so a merge fits
 into a file that is nearly full); only a remove whose patch or add is in the other file waits for it. Ops that share a `group` label apply together or not at all (a merge: patch
 one entry, remove another), and a remove without a group is skipped when any add or patch of the block
-was skipped (a small model sometimes forgets `group`). It enforces the night caps (6 ops, 3 adds) and
+was skipped (a small model sometimes forgets `group`), as is any remove of a block without an add or a patch. It enforces the night caps (6 ops, 3 adds) and
 the store char limit, applies each batch through the core `memory` tool, all or nothing (the same path a model
 tool call takes, so scanning, write-approval and locking still apply), and prints the result (saved,
 waiting for approval, skipped) through the apply job's delivery — the same place the night's report goes —

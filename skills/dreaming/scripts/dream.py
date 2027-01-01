@@ -1727,20 +1727,38 @@ def _load_generic_sqlite(db, cols, table=None):
         c.close()
 
 
+class FactFileUnreadable(ValueError):
+    """A `jsonl` fact file that is there but cannot be read: what sqlite3.Error is for a database."""
+
+
 def _load_jsonl(path, cols):
-    out = []
-    with open(path, encoding="utf-8-sig") as f:  # a BOM (Windows tools) is not part of the first line's JSON
-        for n, line in enumerate(f, 1):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                obj = json.loads(line)
-            except ValueError:
-                print(f"[dream] warn: {path}:{n} is not JSON — skipped", file=sys.stderr)
-                continue
-            if isinstance(obj, dict):
-                out.append(obj)
+    """The objects of a JSON Lines file. A line that is not JSON is skipped with a warning, and so is a last line cut
+    off in the middle of a letter (the export is still being written, or died). Text that is not UTF-8 anywhere else,
+    or a file with lines and not one readable among them, is no smaller store: FactFileUnreadable."""
+    try:
+        with open(path, "rb") as f:
+            lines = re.split(rb"\r\n?|\n", f.read().removeprefix(b"\xef\xbb\xbf"))  # a BOM (Windows tools) is not JSON
+    except OSError as exc:
+        raise FactFileUnreadable(f"{path}: {exc}") from exc
+    out, skipped = [], 0
+    for n, raw in enumerate(lines, 1):
+        try:
+            line = raw.decode("utf-8").strip()
+            obj = json.loads(line) if line else None
+        except UnicodeDecodeError as exc:
+            if n < len(lines) or exc.reason != "unexpected end of data":
+                raise FactFileUnreadable(f"{path}:{n} is not UTF-8 ({exc.reason})") from exc
+            print(f"[dream] warn: {path}:{n} is cut off — skipped", file=sys.stderr)
+            skipped += 1
+            continue
+        except ValueError:
+            print(f"[dream] warn: {path}:{n} is not JSON — skipped", file=sys.stderr)
+            skipped += 1
+            continue
+        if isinstance(obj, dict):
+            out.append(obj)
+    if skipped and not out:
+        raise FactFileUnreadable(f"{path}: not one of its {skipped} line(s) can be read")
     return out
 
 
@@ -6220,7 +6238,7 @@ def load_inputs(window_days, corr_days, mem_md, rejected_state_path=None, seen_s
     extra_unread = []
     try:
         facts, unreadable = load_all_facts(extra_unread=extra_unread), None
-    except sqlite3.Error as exc:
+    except (sqlite3.Error, FactFileUnreadable) as exc:
         facts, unreadable = [], f"{type(exc).__name__}: {exc}"
         print(f"[dream] warn: the fact store cannot be read ({unreadable}) — no facts tonight", file=sys.stderr)
         # The extra sources come after it and were never opened: the report says so rather than "0 facts".
@@ -8350,18 +8368,32 @@ def _json_string(literal):
 
 @contextlib.contextmanager
 def _sweep_lock(home, wait=True):
-    """One writer of the dream's state at a time: the nightly pass and the forget gate both rewrite it. POSIX
-    advisory lock on cache/dream-state.lock; a no-op where fcntl does not exist. Yields whether the lock is held:
+    """One writer of the dream's state at a time: the nightly pass and the forget gate both rewrite it. A lock
+    on cache/dream-state.lock (flock; on Windows its first byte), which the system lets go when the process dies. Yields whether the lock is held:
     with `wait=False` a held lock is not waited for (the gate runs under a timeout, and the pass that holds the
     lock sweeps before it starts and scrubs its output after — nothing is left for the gate)."""
-    try:
-        import fcntl
-    except ImportError:
-        yield True
-        return
     path = os.path.join(home, "cache", "dream-state.lock")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "a") as handle:
+        if os.name == "nt":
+            import msvcrt
+            while True:
+                handle.seek(0)
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except PermissionError:  # held; the waiting mode of `locking` gives up after ten seconds
+                    if not wait:
+                        yield False
+                        return
+                    time.sleep(0.1)
+            try:
+                yield True
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            return
+        import fcntl
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         except (BlockingIOError, PermissionError):
@@ -8405,6 +8437,7 @@ def forget_sweep(db=None, home=None):
                "proposals": 0, "judge": 0, "snapshot": 0, "diary_lines": 0, "cron_logs": 0, "corrupt_copies": 0,
                "apply": 0,
                "errors": store_errors}
+    summary["leftovers"] = _sweep_leftovers(home, store_errors)  # whether or not anything was forgotten
     if not tombstones:
         return summary
     ids = {str(i) for i in tombstones}
@@ -8661,6 +8694,101 @@ def _sweep_cron_logs(home, ids, index, errors):
     return removed
 
 
+def _state_files(home):
+    """The files this skill keeps its state in, the diary aside."""
+    return {p for p in (_state_default("DREAM_REJECTED_STATE", "rejected"),
+                        _state_default("DREAM_SEEN_STATE", "seen"),
+                        os.path.join(home, "cache", "dream.json"),
+                        _state_default("DREAM_DIARY_INDEX", "diary_index"),
+                        _state_default("DREAM_FORGET_STATE", "forget_sweep"),
+                        _state_default("DREAM_ASKED_STATE", "asked"),
+                        _state_default("DREAM_APPLY_STATE", "apply"),
+                        _state_default("DREAM_SNAPSHOT_STATE", "snapshot"),
+                        proposals_path(),
+                        *judge_files(),
+                        os.path.join(home, "cache", "dream-extract-state.json")) if p}
+
+
+def _pid_alive(pid):
+    if os.name == "nt":  # os.kill(pid, 0) is no question there: it sends Ctrl+C
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            return ctypes.get_last_error() == 5  # access denied: there is one, another user's
+        try:
+            return kernel32.WaitForSingleObject(ctypes.c_void_p(handle), 0) == 0x102  # WAIT_TIMEOUT: still running
+        finally:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+    try:
+        os.kill(pid, 0)
+    except (ProcessLookupError, OverflowError):
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+LEFTOVER_MAX_AGE_SEC = 3600  # no write and no dry run takes an hour
+DRY_RUN_PREFIX = "dream-dry-"
+
+
+def _abandoned(path, pid):
+    """Whether the process *pid* that was writing *path* is gone. Its number may be another process's by now (in a
+    container within minutes, this very one included), hence the age. *pid* None: not known, the age alone."""
+    if time.time() - os.lstat(path).st_mtime > LEFTOVER_MAX_AGE_SEC:
+        return True
+    return pid is not None and (pid == os.getpid() or not _pid_alive(pid))
+
+
+def _sweep_leftovers(home, errors):
+    """What a killed run left half done, removed; how many. `_write_private` and `dream-reject.py` write
+    `<file>.<pid>.tmp` and rename it: killed in between (the gate's timeout, no memory, power) they leave the facts'
+    text in a file nobody reads again, and a dry run leaves its folder with copies of the state. A file of a process
+    still at work is left alone. What cannot be removed goes to `errors`."""
+    diary = os.path.join(home, SETTINGS.DIARY_PATH)
+    found = []
+    by_dir = defaultdict(set)
+    for p in map(os.path.realpath, _state_files(home) | {diary, diary + ".archive.md"}):  # as _write_private does
+        by_dir[os.path.dirname(p)].add(os.path.basename(p))
+    for folder, targets in sorted(by_dir.items()):
+        try:
+            names = os.listdir(folder)
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            errors.append(f"{folder}: {exc}")
+            continue
+        for name in names:
+            m = re.fullmatch(r"(.+)\.(\d{1,10})\.tmp", name)
+            if m and m.group(1) in targets:
+                found.append((os.path.join(folder, name), int(m.group(2)), os.remove))
+    try:
+        temp = tempfile.gettempdir()
+        names = os.listdir(temp)
+    except OSError as exc:
+        print(f"[dream] warn: the temporary folder cannot be looked through: {exc}", file=sys.stderr)
+        names = []
+    for name in names:
+        m = re.fullmatch(re.escape(DRY_RUN_PREFIX) + r"(?:(\d{1,10})-)?[a-z0-9_]{8}", name)  # earlier versions gave no number
+        if m:
+            found.append((os.path.join(temp, name), int(m.group(1)) if m.group(1) else None, shutil.rmtree))
+    removed = 0
+    for path, pid, remove in found:
+        try:
+            if remove is shutil.rmtree and hasattr(os, "geteuid") and os.lstat(path).st_uid != os.geteuid():
+                continue  # another user's, in a shared /tmp: theirs to clean
+            if _abandoned(path, pid):
+                remove(path)
+                removed += 1
+        except FileNotFoundError:
+            continue  # renamed or removed by its own process meanwhile
+        except OSError as exc:
+            errors.append(f"{path}: {exc}")
+    return removed
+
+
 def _sweep_corrupt_copies(home, ids, index, fingerprints, wipe_all, errors):
     """Broken state files moved aside (`_load_state_file`) that may still hold a forgotten fact, removed; how many.
     What cannot be read or removed goes to `errors`.
@@ -8672,20 +8800,10 @@ def _sweep_corrupt_copies(home, ids, index, fingerprints, wipe_all, errors):
     wipe still owed): every set-aside copy goes — the human's "forget it" outweighs the evidence. Otherwise a copy is
     deleted when it mentions a forgotten fact by its id, its fingerprint or its verbatim text (a live file is cleaned
     on every run, so a later copy of it is clean)."""
-    state_files = {p for p in (_state_default("DREAM_REJECTED_STATE", "rejected"),
-                               _state_default("DREAM_SEEN_STATE", "seen"),
-                               os.path.join(home, "cache", "dream.json"),
-                               _state_default("DREAM_DIARY_INDEX", "diary_index"),
-                               _state_default("DREAM_FORGET_STATE", "forget_sweep"),
-                               _state_default("DREAM_ASKED_STATE", "asked"),
-                               _state_default("DREAM_SNAPSHOT_STATE", "snapshot"),
-                               proposals_path(),
-                               *judge_files(),
-                               os.path.join(home, "cache", "dream-extract-state.json")) if p}
     pattern = re.compile(r'"fact_id"\s*:\s*"?((?:[A-Za-z0-9_.-]+#)?\d+)\b')
     hashes = _preview_set(index)
     by_dir = defaultdict(set)
-    for p in state_files:
+    for p in _state_files(home):
         by_dir[os.path.dirname(os.path.abspath(p))].add(os.path.basename(p) + CORRUPT_MARK)
     removed = 0
     for folder, prefixes in sorted(by_dir.items()):
@@ -9110,7 +9228,7 @@ def main(argv=None):
     if args.dry_run:
         # The pass itself writes cooldowns and the loss-guard snapshot. A dry run
         # gets copies of them — real input, nothing written back.
-        sandbox = tempfile.mkdtemp(prefix="dream-dry-")
+        sandbox = tempfile.mkdtemp(prefix=f"{DRY_RUN_PREFIX}{os.getpid()}-")
         try:
             paths = []
             for i, real in enumerate((asked, rejected, seen, snapshot, proposals)):
@@ -9150,7 +9268,7 @@ def main(argv=None):
             swept = {"errors": [f"{type(e).__name__}: {e}"]}
         if not args.forget_sweep and (swept.get("errors") or any(
                 swept.get(k) for k in ("payload", "rejected", "seen", "proposals", "judge", "snapshot", "diary_lines",
-                                       "cron_logs", "corrupt_copies"))):
+                                       "cron_logs", "corrupt_copies", "leftovers"))):
             print(f"[dream] forget sweep ({when}): {json.dumps(swept, ensure_ascii=False)}", file=sys.stderr)
         if not args.forget_sweep:
             # Facts merged into others (holographic >= 0.19.0): live state only, never through the forget gate.

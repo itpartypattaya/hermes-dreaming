@@ -355,7 +355,7 @@ The dream consolidates *candidate* facts; where they come from is `fact_source` 
 |---|---|---|---|
 | `holographic` (default) | the Hermes holographic provider's SQLite store (`memory_store.db`, or `plugins.hermes-memory-store.db_path`) | ✅ via `fact_store` | enable with `memory.provider: holographic`; use **0.8.0 or later** — 0.2.0–0.7.x refuse every `fact_store` write from a cron job, so extraction and keywords store nothing (`install.py --check` warns). ⚠️ It **left the Hermes core on 2026-10-11** (Hermes v0.21.7): `hermes update` installs the plugin [itpartypattaya/hermes-plugin-holographic](https://github.com/itpartypattaya/hermes-plugin-holographic) from the catalog in its place. The catalog entry may pin an older release than the newest one — `install.py --check` names the version you have; if that install failed and memory went off, see the plugin's README, "Memory went off after `hermes update`". With holographic `scope: user / chat / thread` the facts live in per-user / per-chat files the dream does not read by default and a cron job stores nothing — the report says so; see [One database per chat](#one-database-per-chat). Nothing else about this skill changes |
 | `sqlite` | any SQLite table: `fact_store_path`, `fact_table`, `fact_columns` | — | for your own export; opened read-only |
-| `jsonl` | one JSON object per line: `fact_store_path`, `fact_columns` | — | the simplest export format |
+| `jsonl` | one JSON object per line, UTF-8: `fact_store_path`, `fact_columns` | — | the simplest export format. A line that is not JSON, or a last line cut off, is skipped with a warning; a file in another encoding, or without one readable line, is reported as unreadable — never taken for an empty store |
 | `none` | no fact store | — | the memory files alone: "still relevant?", fill level, loss guard |
 
 `fact_columns` maps your names onto `id` and `content` (required) and `created_at`, `updated_at`
@@ -702,7 +702,7 @@ in one core call, which checks the size once, so a merge fits into a file that i
 whose patch or add is in the other file waits until that file is written. Ops that
 share a `group` label apply together or not at all (a merge: patch one entry, remove another), and a
 remove without a group is skipped when any add or patch of the block was skipped (a small model
-sometimes forgets `group`). The script enforces the night caps (6 ops, 3 adds) and each file's char
+sometimes forgets `group`). A remove in a block without any add or patch is never applied: nothing took the entry's text over. The script enforces the night caps (6 ops, 3 adds) and each file's char
 limit, and sends each batch through the core `memory` tool, all or nothing — the same caller path a model tool
 call takes, so scanning, write approval and locking still apply. The result (saved, waiting for
 approval, skipped) is printed whenever there was a block, through the apply job's delivery — the same
@@ -729,10 +729,17 @@ keeps it): a fact changed since is left out. The script prints how many. `confir
 a question of the report. Two things need the usual mode: keywords for facts (`keywords.enabled`) are not given, and an
 outdated fact is not updated in the fact store when its memory entry is (`fact_store change`).
 
+**Keep reasoning on.** Seven invented cases, each with and without the cron instructions and asked once, went right 14 times of
+14 with reasoning on a 9B model and 5 times of 14 without (edits outside the block, a patch and a remove of the same entry). `reasoning_effort` is not
+the only switch. A custom provider whose `extra_body` holds `chat_template_kwargs: {enable_thinking: false}` turns reasoning
+off whatever the effort says. To keep that for everything else, give the night a provider entry of its own and
+name it on the job, `hermes cron edit <job id> --model <model> --provider <entry> --reasoning-effort medium`; the installer keeps that. If both entries have the same
+`base_url`, the new one needs an `extra_body` of its own with `enable_thinking: true`: without one Hermes 1.1.2 takes the other entry's.
+
 **Reasoning models and the output limit.** The thoughts count towards the model's output limit. A 9B model needed 14
 thousand tokens for a night over 18 entries: with a limit of 8192 it was cut off before its answer. Hermes asks again
-with a higher limit up to three times, but a cap set in the model server stays. Allow at least 24000 output tokens there, or lower the
-job's reasoning effort. A night that ended without a finished answer is printed once, makes no memory edits, and its items come
+with a higher limit up to three times, but a cap set in the model server stays. Allow at least 24000 output tokens there and in the
+provider's `extra_body`, if it sets `max_tokens`. A lower reasoning effort helps only with a model that knows levels. A night that ended without a finished answer is printed once, makes no memory edits, and its items come
 back the next night.
 
 The switch: while `ops_apply` is enabled an explicit `cron.expected_roles` list (e.g. the example's
@@ -850,7 +857,9 @@ variables of your terminal as a reminder. The judge's keys also have to be named
   in `~/.hermes/cron/output/` that mention it, by its id or its verbatim text. The set-aside `*.corrupt-*` copies
   cannot be parsed, and a write cut short may have cut the fact's text anywhere, so the first sweep after a
   `forget` deletes all of them; later sweeps delete a copy that mentions a forgotten fact. A copy it cannot delete
-  is an error: the gate fails and the next run deletes it. Nothing else.
+  is an error: the gate fails and the next run deletes it. It also deletes what a killed run left behind — an
+  unfinished `<file>.<pid>.tmp` beside a state file or the diary, the `dream-dry-*` folder of a dry run in the system's
+  temporary folder — once its process is gone, or after an hour. Nothing else.
   A text forgotten and then stored again belongs to its new fact: that one is seen as any other, while the copies under
   the forgotten id still go.
 - **The agent writes** memory entries through the `memory` tool (at most 6 changes a night, of them at

@@ -14,7 +14,7 @@
   "trust_sessions_without_chat": true,
 
   "_comment_excluded_threads": "Threads of a TRUSTED forum chat that are not human talk: the agent's own alerts, an assistant bridge, machine-generated cards. Absent or empty = the whole chat corroborates, as before.",
-  "excluded_threads": {"-1001234567890": ["437"]},
+  "excluded_threads": {"-1001234567890": ["111"]},
   "_comment_untrusted_sources": "Session sources whose role=user rows are machine prompts. cron, subagent, tool and oneshot are always excluded (oneshot: a script's hermes chat -q / -z run on Hermes >= 0.22.4); on an older core such a run is cli, so add cli there if a script (backup, sync, report) drives the agent non-interactively.",
   "untrusted_sources": ["cron", "subagent", "tool", "oneshot"],
 
@@ -36,9 +36,9 @@
     {"name": "shopping list thread may move between ids",
      "fact": [["shopping"], ["list", "groceries"]],
      "memory": [["shopping list"]]},
-    {"name": "alerts thread 437 (old 42)",
-     "fact": [["#437", "#42"], ["alert", "notification"]],
-     "memory": [["#437"], ["alert"]]}
+    {"name": "alerts thread 111 (old 42)",
+     "fact": [["#111", "#42"], ["alert", "notification"]],
+     "memory": [["#111"], ["alert"]]}
   ],
 
   "diary": {"heading": "## Dream", "keep_sections": 90},

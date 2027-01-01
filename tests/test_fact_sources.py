@@ -188,6 +188,77 @@ class JsonlTests(FactSourceFixture):
         self.assertIn("fact m-7", out.getvalue())
 
 
+class UnreadableJsonlTests(FactSourceFixture):
+    """Review of 2027-01-01: a `jsonl` export cut off in the middle of a Cyrillic letter, or not in UTF-8, ended the
+    whole night in a traceback. An unreadable file is said as an unreadable SQLite store is: no facts tonight, an
+    alert, and the memory files looked after as usual — never "the store is empty"."""
+
+    LINE = json.dumps({"id": "m-1", "content": "Марина любит жасминовый чай"}, ensure_ascii=False)
+    NEXT = json.dumps({"id": "m-2", "content": "Лео учится играть на виолончели"}, ensure_ascii=False)
+
+    def _night(self, raw):
+        path = self.home / "facts.jsonl"
+        path.write_bytes(raw)
+        self.use(fact_source="jsonl", fact_store_path=str(path))
+        self.mem_md.write_text("Лео живёт в Лиссабоне с весны\n", encoding="utf-8")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            result = dream.run(14, 60, 60, str(self.mem_md))
+        return result, err.getvalue()
+
+    def _assert_unreadable(self, raw):
+        result, err = self._night(raw)
+        self.assertIn("fact_store_unreadable", [a["kind"] for a in result["alerts"]])
+        self.assertIn("the fact store cannot be read", err)
+        self.assertEqual(result["stats"]["facts"], 0)
+        self.assertIn("memory_usage", result)  # the memory-file review ran
+        self.assertNotIn("Марина", err)
+
+    def test_the_last_line_cut_in_the_middle_of_a_letter_is_skipped(self):
+        whole = self.NEXT.encode("utf-8")
+        cut = whole[:whole.index("виолончели".encode("utf-8")) + 1]
+        with self.assertRaises(UnicodeDecodeError):
+            cut.decode("utf-8")
+        result, err = self._night(self.LINE.encode("utf-8") + b"\n" + cut)
+        self.assertEqual(result["stats"]["facts"], 1)
+        self.assertNotIn("fact_store_unreadable", [a["kind"] for a in result["alerts"]])
+        self.assertIn(":2 ", err)
+        self.assertIn("skipped", err)
+
+    def test_another_encoding_is_an_unreadable_store(self):
+        text = self.LINE + "\n" + self.NEXT + "\n"
+        for encoding in ("cp1251", "utf-16"):
+            with self.subTest(encoding):
+                self._assert_unreadable(text.encode(encoding))
+
+    def test_one_line_in_another_encoding_is_not_an_empty_store(self):
+        for raw in (self.LINE.encode("cp1251"), self.LINE.encode("cp1251") + b"\n"):
+            with self.subTest(raw[-1:]):
+                self._assert_unreadable(raw)
+
+    def test_damage_in_the_middle_is_not_a_smaller_store(self):
+        """Facts left out in the middle would read as facts that are gone."""
+        raw = self.LINE.encode("utf-8") + b"\n" + self.NEXT.encode("cp1251") + b"\n" + self.LINE.encode("utf-8") + b"\n"
+        self._assert_unreadable(raw)
+
+    def test_a_file_without_one_readable_line_is_not_an_empty_store(self):
+        for raw in (b"not json\nat all\n", self.LINE.encode("utf-16-le"), self.LINE.encode("utf-8")[:-9]):
+            with self.subTest(raw[:12]):
+                self._assert_unreadable(raw)
+
+    def test_a_path_that_cannot_be_opened(self):
+        (self.home / "facts.jsonl").mkdir()
+        self.use(fact_source="jsonl", fact_store_path=str(self.home / "facts.jsonl"))
+        with contextlib.redirect_stderr(io.StringIO()):
+            result = dream.run(14, 60, 60, str(self.mem_md))
+        self.assertIn("fact_store_unreadable", [a["kind"] for a in result["alerts"]])
+
+    def test_an_empty_export_is_an_empty_store(self):
+        result, _err = self._night(b"")
+        self.assertEqual(result["stats"]["facts"], 0)
+        self.assertNotIn("fact_store_unreadable", [a["kind"] for a in result["alerts"]])
+
+
 class DryRunTests(DreamFixture):
     """`dream.py --dry-run`: the safe "what would tonight's dream propose" — for
     a human, and for an agent asked to look without touching anything."""
