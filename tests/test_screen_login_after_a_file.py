@@ -14,7 +14,7 @@ LOGINS = [
     "In folder backups — Login: vera/Kitty2019", "Shared folder access: vera / Kitty2019", "Fichier joint – compte: vera/Kitty2019",
     "Dosya yüklendi – hesap: vera/Kitty2019", "文件已上传 账号: vera/Kitty2019", "Login zum Ordner: vera/Kitty2019",
 ]
-FACTS = ["Klasöre erişim: team/Foto2024", "文件夹的账号: team/Photos2024", "フォルダへのアクセス: team/Photos2024", "저장소 계정: acme/Shop2025",
+FACTS = ["Ordnerzugang: team/Fotos2024", "Klasöre erişim: team/Foto2024", "文件夹的账号: team/Photos2024", "フォルダへのアクセス: team/Photos2024", "저장소 계정: acme/Shop2025",
          "Zugang zum Ordner: team/Fotos2024", "Akses folder: team/Foto2024"]
 
 

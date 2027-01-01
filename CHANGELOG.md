@@ -9,7 +9,7 @@ is the one in `plugin.json`.
 - **A login with its password is held back also when a file or a folder is named shortly before it**: «Die Datei enthält Login:
   vera/Kitty2019», "Shared folder login: vera/Kitty2019" and "In folder backups — Login: vera/Kitty2019" were no secret to the screen of
   3.18.1, so the night could offer such a text for durable memory and the report showed it. The copy is holographic's screen after
-  0.62.2 (`89f84ba`, its PR #297).
+  0.62.2 (`32b034b`, its PR #297).
 
 ## 3.18.1 — 2027-01-01
 

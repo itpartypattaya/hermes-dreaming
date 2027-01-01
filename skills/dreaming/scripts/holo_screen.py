@@ -1,5 +1,5 @@
 # The holographic memory provider's screen for secrets and instructions to the assistant — a verbatim copy.
-# Source: itpartypattaya/hermes-plugin-holographic 0.62.2+89f84ba (`89f84ba`), `screen.py`; MIT, (c) its authors.
+# Source: itpartypattaya/hermes-plugin-holographic 0.62.2+32b034b (`32b034b`), `screen.py`; MIT, (c) its authors.
 # Copied whole by tools/vendor_screen.py. Do not edit here — run the tool again; tests/test_holographic_017.py
 # compares this file with the provider's source.
 # flake8: noqa
@@ -1481,7 +1481,8 @@ _A_PATH_ABROAD = (
     r"|тек(?:а|и|у|ою)|репозиторі\w{1,3}|гілк\w{1,2})(?!\w)"
     r"|文件(?!服)|資料夾|目录|目錄|仓库|倉庫|分支|フォルダ|ファイル(?!サ)|リポジトリ|ブランチ|폴더|파일(?!\s?서버)|저장소|브랜치|โฟลเดอร์|ไฟล์|फ़ोल्डर|फोल्डर|ফোল্ডার|مجلد|مستودع")
 _RE_A_PATH_ABROAD = re.compile(_A_PATH_ABROAD, re.IGNORECASE)
-# Turkish and the scripts of _ACCOUNT_OTHER say what is opened right before the word: «Klasöre erişim: …», «文件夹的账号: …». A file
+# Turkish and the scripts of _ACCOUNT_OTHER say what is opened right before the word: «Klasöre erişim: …», «文件夹的账号: …»; so does a
+# German word joined with it, «Ordnerzugang: …». A file
 # further off is no such thing, «Datei hochgeladen – Login: …», and in the other languages it stands after the word (2027-01-02).
 _RE_OPENED_BEFORE = re.compile(r"(?:eri[şs]im|giri[şs]|hesa[pb])\w*|" + _ACCOUNT_OTHER, re.IGNORECASE)
 _RE_A_PATH_RIGHT_BEFORE = re.compile(r"(?:" + _A_PATH_ABROAD + r")夹?\s?(?:的|へ?の|의|का|की|के)?\s{0,3}\Z", re.IGNORECASE)
@@ -1587,7 +1588,7 @@ def _opens_an_account(pair: re.Match) -> bool:
         path = _RE_A_PATH_ABROAD.search(between)
         if path and not (signed_in and signed_in.start() < path.start()):
             return False
-        if _RE_OPENED_BEFORE.fullmatch(pair.group("word")):
+        if _RE_OPENED_BEFORE.fullmatch(pair.group("word")) or pair.string[max(0, pair.start() - 1):pair.start()].isalpha():
             ahead = re.split(r"[\n,.;:!?，。；：！？]", pair.string[max(0, pair.start() - 24):pair.start()])[-1]
             if _RE_A_PATH_RIGHT_BEFORE.search(ahead) and not _RE_SIGNED_IN_TO.search(ahead):
                 return False
@@ -2522,5 +2523,5 @@ def _sendable(content: str) -> bool:
     return _recall_problem(content) is None and not _secret_in(content)
 
 
-SOURCE_VERSION = "0.62.2+89f84ba"
-SOURCE_COMMIT = "89f84ba"
+SOURCE_VERSION = "0.62.2+32b034b"
+SOURCE_COMMIT = "32b034b"

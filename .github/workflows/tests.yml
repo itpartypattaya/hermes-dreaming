@@ -40,7 +40,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: itpartypattaya/hermes-plugin-holographic
-          ref: 89f84ba2f6ec72c91b5bd76c0d98a0a2bead2d66
+          ref: 32b034b38f465659e81aceea3ebe54c395736605
           path: _holographic
           sparse-checkout: screen.py
           sparse-checkout-cone-mode: false
@@ -93,7 +93,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: itpartypattaya/hermes-plugin-holographic
-          ref: 89f84ba2f6ec72c91b5bd76c0d98a0a2bead2d66
+          ref: 32b034b38f465659e81aceea3ebe54c395736605
           path: _holographic_latest
       - name: Install PyYAML (as inside the Hermes venv)
         run: python -m pip install pyyaml
