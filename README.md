@@ -414,6 +414,16 @@ people, trust only the owner's chats.
 Optional live task-outcome reports and recorded retrieval explanations (no second text cache or model calls):
 [docs/experience.md](docs/experience.md). These reports do not change trust or ranking.
 
+### Pitfalls that wait to become notes
+
+[hermes-field-notes](https://github.com/itpartypattaya/hermes-field-notes) 1.8.0 or later finds the pitfalls you mark in a
+log of your own. With `"note_candidates": {"enabled": true}` in `dreaming.json` each pass asks it how many wait for your
+decision (`hermes field-notes candidates`, no stdin, at most 60 s) and the report says so in one line: "3 pitfalls wait to
+become notes. Say «pitfalls»". Only the number is read, no text: the report may go to a group. The agent shows the texts
+when you ask, and you name the ones to keep. The line comes when more wait than the last time, else once a week, and only
+on a night that has something to report anyway. Without the plugin, or when it does not answer, the report is as it was. In
+apply mode `dream-apply.py` prints the line.
+
 ### Facts that may go to your PC (the fact bridge)
 
 holographic's fact bridge (holographic ≥ 0.49.0) passes facts between this store and holographic-memory on the owner's
@@ -802,6 +812,7 @@ past it and say so. Precedence: CLI flag > `DREAM_*` env > config > default.
 | `keywords.enabled`, `keywords.cap` | list facts without keywords for the agent (`keywords_needed`, at most `cap` a night, default 10) and ask the extraction run for keywords. Off by default; turn it on with holographic ≥ 0.6.1 — an older provider ignores the parameter, and 0.6.0 re-dated a fact when it got keywords |
 | `chat_stores.read`, `chat_stores.promote_from` | holographic `scope: user / chat / thread` only: list every per-chat database (counts), promote the facts of the listed chats — see [One database per chat](#one-database-per-chat) |
 | `bridge.enabled`, `bridge.plugin_dir`, `bridge.python` | the [fact bridge](#facts-that-may-go-to-your-pc-the-fact-bridge) step: not set → it runs when a pair sends from here, `false` turns it off; another path to the holographic plugin; another Python interpreter |
+| `note_candidates.enabled` | `true` adds how many [pitfalls wait to become notes](#pitfalls-that-wait-to-become-notes) (default `false`; needs hermes-field-notes ≥ 1.8.0) |
 | `task_outcomes` | `true` adds the count-only [task-outcome](docs/experience.md) summary to the nightly result (default `false`) |
 | `judge.mode`, `judge.providers`, `judge.tau`, `judge.send_*`, `judge.max_attempts`, `judge.max_cost_usd` | the optional cloud judge: `off` (default) / `shadow` / `veto`; `jev` and / or `openai`, the first asked first; the veto threshold, 0.50–1 (default 0.50); what may be sent — `send_from` (`"trusted"` or chat ids), `send_sources`, `send_fact_stores`, `send_no_chat_sessions`; the night's limits (250 calls, $0.05). A section that breaks the schema turns the judge off and says why — see [Optional cloud judge](#optional-cloud-judge-off-by-default) |
 

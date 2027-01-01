@@ -288,6 +288,8 @@ def compact_payload(data, actionable_keys=DEFAULT_ACTIONABLE_KEYS, max_content=D
         "duplicate_pairs": data.get("duplicate_pairs", []),
         # The fact bridge: per pair, how many facts wait for the owner's approval — counts, never a text (step 7f).
         "bridge": data.get("bridge", []),
+        # How many marked pitfalls wait to become notes (step 7g): a number, and no reason to wake the agent.
+        "note_candidates": data.get("note_candidates"),
         # Rides along when the agent is awake anyway (not an actionable key).
         "trust_feedback": data.get("trust_feedback", []),
         # The same: facts people said again on different days -> fact_feedback confirmed (holographic >= 0.15.0).

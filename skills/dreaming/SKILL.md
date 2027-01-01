@@ -107,6 +107,7 @@ in each of them (`references/scoring.md`, "Every language").
 | `alerts` (`judge_degraded`) | the optional cloud judge could not judge enough pairs for several nights, so the rules decided alone: one line with its reason (keys, network, limits); change no config yourself |
 | `stats.judge` | the cloud judge's counts (`mode`, `vetoes`, `decisions_changed`): not in the report, unless `effective` is `degraded` — then one line. Never retell the pairs, never send anything to a judge yourself; in `veto` a vetoed mention is simply not in `mentions` / `evidence` |
 | `bridge` | facts that wait for the owner's approval to go to the owner's PC (holographic's fact bridge), counts per pair: one line at night inviting the owner to say «мост» in the DM with you (present only on a night that has news: new facts waiting, or a week since the last reminder); never a text, no `fact_bridge` call at night (step 7f) |
+| `note_candidates` | how many pitfalls the owner marked in their files wait to become notes: one line, the number and the word to say (step 7g); never a text, nothing to open tonight |
 | `alerts` (`bridge_unavailable`) | a pair sends from here but its waiting facts could not be counted (its `code`; `pairs` names them when only some failed): one line, nothing to do — the next pass tries again |
 | `dream_error` | reply `⚠️ Nightly dream failed: <reason>` and stop |
 
@@ -371,6 +372,10 @@ in each of them (`references/scoring.md`, "Every language").
      One line back. Approving to send is not confirming the fact is true: no `fact_feedback` for it. The owner takes
      an answer back ("I did not mean none", "send those after all") → `fact_bridge undo {batch_id}`: the batch's
      "none", "all but", "never such" and what you kept back are lifted and its facts wait again (an approval to send is not undone here).
+7g. **`note_candidates` — pitfalls that wait to become notes** (the `hermes-field-notes` skill). At night only say it, one
+   line beyond the 6 in the owner's language: «✍️ Грабли для заметок: 3 новые. Напиши «грабли» — покажу» / "✍️ 3 pitfalls
+   wait to become notes. Say «pitfalls» and I will show them". Do not open or guess them: the report may go to a group.
+   When the owner says the word, load the `hermes-field-notes` skill and follow its step for pitfalls that wait.
 8. **Memory pressure.** An `add` that does not fit the char limit is refused. Tidy the named file: merge close
    entries in one `operations[]` call (`patch` one, span copied verbatim from the memory block of your system prompt,
    `remove` the others), drop entries that
@@ -411,7 +416,7 @@ in each of them (`references/scoring.md`, "Every language").
    nothing on purpose (an old state, or something the human asked to forget) — move on. **Always answer** — one line (count and window)
    or `[SILENT]`: the answer is what marks those messages processed.
 10. **Report** — for a human, in their language, at most 6 short lines (the "merge?" questions of step 7e are extra
-   lines, one per pair, texts whole, with their numbers): only facts actually added or updated, only the
+   lines, one per pair, texts whole, with their numbers; so is the line of step 7g): only facts actually added or updated, only the
    questions that need the human's answer, one line "won't ask again" for anything rejected by
    their answer. No scores, themes, empty sections, `fact_id`s, JSON or paths. Do not call an entry
    `pending` when `memory.write_approval=false`.

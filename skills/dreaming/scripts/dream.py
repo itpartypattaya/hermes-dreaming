@@ -37,6 +37,7 @@ import math
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import stat
 import subprocess
@@ -219,6 +220,8 @@ DEFAULT_CONFIG = {
     # scope thread, "<platform>:<user id>" with scope user, or the database's file name. Their facts are
     # corroborated only by messages of their own chat (or user), and their messages corroborate nothing else.
     "chat_stores": {"read": False, "promote_from": []},
+    # Say how many marked pitfalls wait to become notes (the hermes-field-notes plugin, 1.8.0 or later): a number only.
+    "note_candidates": {"enabled": False},
     # An optional cloud judge (3.3.0), off by default: a decision model is asked whether a counted mention really
     # confirms the fact, and may take it out of the count — never add one. `shadow` only reports what it would
     # change; `veto` applies it. What may leave the machine is listed here and nothing else: `send_from` —
@@ -5661,7 +5664,7 @@ def _revert_unacked(seen, state_db):
         for k in keys or []:
             # Ride-along sections are reopened silently: on a night the gate kept shut nobody was meant to answer.
             if bucket.pop(k, None) is not None and bucket_name not in ("trust_feedback", "keywords_needed", "confirm",
-                                                                         "confirm_ask"):
+                                                                         "confirm_ask", "note_candidates"):
                 dropped += 1
     reask = set(pending.get("asked") or [])
     if dropped or reask:
@@ -7310,6 +7313,81 @@ def bridge_reminder(section, seen, now):
     return section, sorted(keys)
 
 
+# -- pitfalls that wait to become notes (hermes-field-notes) ----------------------------------------------------------
+NOTES_TIMEOUT_SEC = 60
+NOTES_REMIND_DAYS = 7
+
+
+def _stop_hermes(proc):
+    """`hermes` is a launcher: killed alone, it leaves the Python it started."""
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        proc.wait(timeout=5)
+
+
+def note_candidates(home=None):
+    """How many pitfalls the owner marked in files of their own wait for a decision (`hermes field-notes candidates`), or
+    None: switched off (the default), no such command, no answer in time, or one this version does not know. Then the
+    report is what it was, and nothing is said of it: the notes are not the dream's work. Only the number is taken; the
+    texts may hold anything and the report may go to a group, so the agent shows them when the owner asks (SKILL 7g)."""
+    cfg = SETTINGS.CONFIG.get("note_candidates")
+    if not isinstance(cfg, dict) or cfg.get("enabled") is not True:
+        return None
+    home = Path(os.path.abspath(home or HOME))
+    of_profile = home.parent.name == "profiles"
+    env = dict(os.environ, HERMES_HOME=str(home), PYTHONIOENCODING="utf-8")
+    found = shutil.which("hermes")
+    command = [found] if found else [sys.executable, "-m", "hermes_cli.main"]
+    if not found:
+        env["PYTHONPATH"] = str((home.parent.parent if of_profile else home) / "hermes-agent")
+    if not of_profile:  # without it Hermes takes the profile chosen with `hermes profile use`
+        command += ["-p", "default"]
+    try:
+        with tempfile.TemporaryFile() as out:  # not a pipe: a child of a stopped launcher would keep it open
+            proc = subprocess.Popen([*command, "field-notes", "candidates", "--home", str(home)], env=env,
+                                    stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, start_new_session=True)
+            try:
+                if proc.wait(timeout=NOTES_TIMEOUT_SEC):
+                    return None
+            except subprocess.TimeoutExpired:
+                _stop_hermes(proc)
+                return None
+            out.seek(0)
+            lines = out.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):  # Hermes may print lines of its own before the answer
+        try:
+            answer = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        count = answer.get("candidates") if isinstance(answer, dict) and answer.get("schema_version") == 1 else None
+        return count if type(count) is int and count >= 0 else None
+    return None
+
+
+def notes_reminder(count, seen, now):
+    """(the number to say tonight, 0 for none; the marks of this pass). Said when more wait than the last time, or a week
+    after it. `seen["note_candidates"]` holds one entry, {number: when it was said}; a night no agent turn answered
+    loses it (`_revert_unacked`) and the next one says it again. *seen* None (no state kept): every pass says it."""
+    if count is None or seen is None:
+        return count or 0, []
+    bucket = seen.setdefault("note_candidates", {})
+    last, said = next(((int(k), _parse_iso(v)) for k, v in bucket.items() if k.isdecimal()), (0, None))
+    stamp = now.isoformat(timespec="seconds")
+    quiet = said is not None and count <= last and now - said < timedelta(days=NOTES_REMIND_DAYS)
+    bucket.clear()
+    if not count:
+        return 0, []
+    bucket[str(count)] = said.isoformat(timespec="seconds") if quiet else stamp  # fewer: the next one is news again
+    return (0, []) if quiet else (count, [str(count)])
+
+
 @_message_pass
 def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
         rejected_state_path=None, seen_state_path=None, snapshot_state_path=None, judge=None,
@@ -7392,6 +7470,7 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
     loss_alerts += [a for a in carried_alerts if json.dumps(a, sort_keys=True, ensure_ascii=False) not in said]
     bridge, bridge_alert = bridge_waiting()
     bridge, bridge_marked = bridge_reminder(bridge, seen if seen_state_path else None, now)
+    notes, notes_marked = notes_reminder(note_candidates(), seen if seen_state_path else None, now)
     if seen_state_path:
         # What this pass is about to show, keyed for `_revert_unacked` tomorrow.
         fp = _fact_fingerprint
@@ -7411,7 +7490,8 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
                      # The pairs put to the human tonight (3.4.0); the answer must name their numbers.
                      **({"duplicate_pairs": dups.pending} if dups.pending else {}),
                      # The bridge announced tonight (3.13.1): unanswered, it is announced again tomorrow.
-                     **({"bridge": bridge_marked} if bridge_marked else {})},
+                     **({"bridge": bridge_marked} if bridge_marked else {}),
+                     **({"note_candidates": notes_marked} if notes_marked else {})},
             "asked": [d["key"] for d in md_dec if d.get("key")],
             **({"loss_alerts": loss_alerts} if loss_alerts else {}),
         }
@@ -7543,6 +7623,8 @@ def run(window_days, corr_days, md_decay_days, mem_md, asked_state_path=None,
         result["duplicate_pairs"] = dups.items
     if bridge:
         result["bridge"] = bridge  # counts per pair, never a text: the batch is shown in the owner's DM (SKILL 7f)
+    if notes:
+        result["note_candidates"] = notes  # a number; rides along, no reason to wake the agent (SKILL 7g)
     if judge_stats:
         result["stats"]["judge"] = judge_stats  # counts only; present when the judge is on (or set but broken)
     # Present only when there is something to say: a single shared store keeps the output it always had.

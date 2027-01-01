@@ -54,6 +54,9 @@
   "duplicates": {"enabled": true, "min_containment": 0.7, "per_night": 1, "question_cooldown_days": 180,
                  "max_pair_checks": 200000, "max_chars": 2000},
 
+  "_comment_note_candidates": "With the hermes-field-notes plugin 1.8.0 or later: the nightly report says how many marked pitfalls of your files wait to become notes. Only the number is read. Off by default.",
+  "note_candidates": {"enabled": false},
+
   "_comment_chat_stores": "Only with holographic scope user / chat / thread (one database per user / chat / topic). read: list every database in the report — counts only. promote_from: chats whose facts join the pass, each corroborated by its own chat only — \"telegram:-1001234567890\", \"telegram:-1001234567890:42\" (a topic, scope thread), \"telegram:123456789\" (a user, scope user). Memory files are shared by all chats: a promoted chat's facts reach every chat once written there.",
   "chat_stores": {"read": false, "promote_from": []},
 
