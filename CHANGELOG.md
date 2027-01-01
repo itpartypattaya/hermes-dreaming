@@ -3,7 +3,7 @@
 All notable changes to hermes-dreaming. Dates are the release day; the version
 is the one in `plugin.json`.
 
-## Unreleased
+## 3.17.9 — 2027-01-01
 
 Found by the review of 3.17.6–3.17.8; all of it is older than those releases. No new setting, no change of prompts or gates.
 
